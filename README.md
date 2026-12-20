@@ -1,35 +1,50 @@
-Tokyo
+# Tokyo
+
 A dice bluffing game for 2–4 players, available in 15 languages. A single file (`index.html`), no server to run.
-Game modes
-Play vs bots: choose 1 to 3 bots and press Play.
-Random players: pick 2, 3 or 4 players, choose Unranked or Ranked, and press Find a match. You join the first public room that is waiting, or create one and wait. The match starts by itself when the room is full. Other people need to be searching at the same time.
-With friends: one player creates a room and shares the 5-letter code, the others enter it under Join. The host can add bots, up to 4 players in total.
-Ranked mode
+
+## Game modes
+
+- **Play vs bots**: choose 1 to 3 bots and press Play.
+- **Random players**: pick 2, 3 or 4 players, choose **Unranked** or **Ranked**, and press Find a match. You join the first public room that is waiting, or create one and wait. The match starts by itself when the room is full. Other people need to be searching at the same time.
+- **With friends**: one player creates a room and shares the 5-letter code, the others enter it under Join. The host can add bots, up to 4 players in total.
+
+## Ranked mode
+
 Ranked is available when you search for random players. Unranked matches never change your rank, and ranked and unranked players are matched in separate queues.
-Ranks follow the Rainbow Six Siege ladder: Copper, Bronze, Silver, Gold, Platinum, Emerald, Diamond and Champion. Rank names are translated into every supported language. Every tier except Champion has five divisions, from V up to I. Everyone starts at Copper V.
-Rank points (RP): each division is 100 RP wide, and Champion starts at 3500 RP. You can't drop below 0 RP.
-Points per final position:
-Players	1st	2nd	3rd	4th
-2	+25	−25		
-3	+30	0	−30	
-4	+40	+15	−15	−40
-Your position is fixed when you run out of lives, so you can leave right after being eliminated.
-Leaving early: closing or reloading the page during a ranked game costs you the points of last place, applied the next time you open the game.
-Ranks and RP are stored in your browser. Clearing the site data resets them, and they can't be verified because the game has no server.
-Languages
+
+- **Ranks** follow the Rainbow Six Siege ladder: Copper, Bronze, Silver, Gold, Platinum, Emerald, Diamond and Champion. Rank names are translated into every supported language. Every tier except Champion has five divisions, from V up to I. Everyone starts at Copper V.
+- **Rank points (RP)**: each division is 100 RP wide, and Champion starts at 3500 RP. You can't drop below 0 RP.
+- **Points per final position**:
+
+| Players | 1st | 2nd | 3rd | 4th |
+|---|---|---|---|---|
+| 2 | +25 | −25 | | |
+| 3 | +30 | 0 | −30 | |
+| 4 | +40 | +15 | −15 | −40 |
+
+- Your position is fixed when you run out of lives, so you can leave right after being eliminated.
+- **Leaving early**: closing or reloading the page during a ranked game costs you the points of last place, applied the next time you open the game.
+- Ranks and RP are stored in your browser. Clearing the site data resets them, and they can't be verified because the game has no server.
+
+## Languages
+
 English (default), Italiano, Español, Deutsch, Français, Português, Русский, 中文, 日本語, 한국어, العربية, हिन्दी, Türkçe, Nederlands and Polski. Use the selector in the top corner. Each player picks their own language, so everyone can play in a different one in the same room. Your choice is remembered in the browser.
-Rules
-Everyone starts with 10 lives. Two dice are rolled hidden: the higher digit comes first (5 and 2 = 52).
-Order, lowest to highest: numbers from 31 to 65, then pairs (11…66), then Tokyo (21).
-You declare a number, true or false. The next player chooses:
-Call: if you lied, you lose 1 life and it's their turn; if you told the truth, they lose 1 life and it's your turn again.
-Believe: they roll and must declare a higher number. If their roll is not higher, they must lie.
-Declaring Tokyo: believing costs 1 life right away, calling a bluff costs the bluffer 1 life, and calling a truth costs the caller 2 lives.
-Timer: you have 10 seconds to declare after a roll, and 10 seconds to choose between call and believe. If time runs out you lose 1 life and the turn passes to the next player, who starts with a free roll.
-The last player alive wins.
-Technical notes
-Multiplayer uses WebRTC through PeerJS and its free public broker, so there is no server of your own.
-The player who creates the room is the host and referees the game. If they close the page, the room ends.
-If a player disconnects during a game, a bot takes over.
-After someone believes a Tokyo and loses the life, a new round starts with a free roll for them.
-Because the host rolls the dice, a determined host could peek. Fine among friends, not for competitive play.
+
+## Rules
+
+- Everyone starts with 10 lives. Two dice are rolled hidden: the higher digit comes first (5 and 2 = 52).
+- Order, lowest to highest: numbers from 31 to 65, then pairs (11…66), then Tokyo (21).
+- You declare a number, true or false. The next player chooses:
+  - **Call**: if you lied, you lose 1 life and it's their turn; if you told the truth, they lose 1 life and it's your turn again.
+  - **Believe**: they roll and must declare a higher number. If their roll is not higher, they must lie.
+- **Declaring Tokyo**: believing costs 1 life right away, calling a bluff costs the bluffer 1 life, and calling a truth costs the caller 2 lives.
+- **Timer**: you have 10 seconds to declare after a roll, and 10 seconds to choose between call and believe. If time runs out you lose 1 life and the turn passes to the next player, who starts with a free roll.
+- The last player alive wins.
+
+## Technical notes
+
+- Multiplayer uses WebRTC through [PeerJS](https://peerjs.com) and its free public broker, so there is no server of your own.
+- The player who creates the room is the host and referees the game. If they close the page, the room ends.
+- If a player disconnects during a game, a bot takes over.
+- After someone believes a Tokyo and loses the life, a new round starts with a free roll for them.
+- Because the host rolls the dice, a determined host could peek. Fine among friends, not for competitive play.
