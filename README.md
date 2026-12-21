@@ -42,9 +42,16 @@ The first screen offers **Sign in**, **Sign up** and **Play as guest**.
 - **Leave game** (during a match) asks for confirmation. In a ranked match the warning also says you will lose rank points.
 - When a match ends you can choose **Back to Home** or **New game**. In vs-bots games it restarts straight away. In rooms created by a player, **everybody** has to press New game before the next match starts (bots count as ready). In random-player matches, New game puts you back in the queue.
 
+## Settings
+
+The **Settings** button in the top corner opens a panel with two sections:
+
+- **Personalization**: pick the background color, the text color and the button color. Changes apply instantly, are remembered in the browser, and **Reset** brings back the defaults. Pick colors with enough contrast: the game doesn't stop you from choosing text and background that are hard to read.
+- **Language**: choose one of the 15 languages.
+
 ## Languages
 
-English (default), Italiano, Español, Deutsch, Français, Português, Русский, 中文, 日本語, 한국어, العربية, हिन्दी, Türkçe, Nederlands and Polski. Use the selector in the top corner. Each player picks their own language, so everyone can play in a different one in the same room. Your choice is remembered in the browser.
+English (default), Italiano, Español, Deutsch, Français, Português, Русский, 中文, 日本語, 한국어, العربية, हिन्दी, Türkçe, Nederlands and Polski. Change it in **Settings → Language** (top corner). Each player picks their own language, so everyone can play in a different one in the same room. Your choice is remembered in the browser.
 
 ## Rules
 
