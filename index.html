@@ -4,12 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tokyo</title>
+<meta name="description" content="Tokyo: a 3D dice bluffing game. Play vs bots, with friends or with players from all over the world.">
+<meta property="og:title" content="Tokyo – the dice bluffing game">
+<meta property="og:description" content="Roll hidden dice, bluff your friends, climb the ranks. Free, in your browser, 15 languages.">
+<meta property="og:type" content="website">
 <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Maru+Gothic:wght@400;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#12303b;--ink:#f3eee2;--btn:#ffb347;--btxt:#10252d;--amb:#ffb347;--red:#ef5b3c;--panel:#28434c;--line:color-mix(in srgb,var(--panel) 85%,var(--ink));--field:color-mix(in srgb,var(--panel) 78%,#000);--mut:color-mix(in srgb,var(--ink) 62%,var(--bg))}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 "Zen Maru Gothic",system-ui,sans-serif}
-header{max-width:560px;margin:0 auto;padding:12px 16px 0;display:flex;justify-content:flex-end}
+header{max-width:560px;margin:0 auto;padding:12px 16px 0;display:flex;justify-content:space-between;align-items:center}
 header button{margin:0}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;width:calc(100% - 32px);max-width:420px;padding:18px}
 dialog::backdrop{background:rgba(0,0,0,.55)}
@@ -21,6 +25,21 @@ dialog h3{margin:16px 0 8px;font-size:16px;color:var(--mut)}
 .ic{background:transparent;color:var(--ink);border:1px solid var(--line);padding:2px 8px;margin:0 0 0 6px;font-size:18px}
 .st label{display:block;margin:0 0 6px}
 input[type=number]{width:84px}
+#cv3{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:none;touch-action:none}
+.ingame #cv3{display:block}
+#hit{position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;background:radial-gradient(transparent 30%,rgba(230,0,0,.8))}
+#hit.on{animation:hit .8s ease-out}
+@keyframes hit{from{opacity:1}to{opacity:0}}
+.ingame main{position:fixed;left:0;right:0;bottom:0;z-index:2;max-width:none;padding:8px 12px 12px;max-height:46vh;overflow:auto;background:linear-gradient(transparent,rgba(0,0,0,.7) 20%)}
+.ingame main>*{max-width:560px;margin-left:auto;margin-right:auto}
+.ingame h1,.ingame .log{display:none}
+.ingame header{position:fixed;top:0;left:0;right:0;max-width:none;margin:0;z-index:3}
+.seg button{margin:0 6px 0 0}
+.th{width:52px;height:52px;display:block;border-radius:6px;background:var(--field)}
+.tb{padding:3px}
+.tb.sel{outline:3px solid var(--btn)}
+#pvh canvas{width:170px;height:170px;border-radius:10px;background:var(--field);display:block;margin:0 auto 8px}
+.pf{display:inline-grid;place-items:center;border-radius:50%;vertical-align:middle;margin-inline-end:6px;line-height:1}
 main{max-width:560px;margin:0 auto;padding:24px 16px 48px}
 h1{font:400 72px/1 "Dela Gothic One",system-ui,sans-serif;margin:8px 0 4px}
 h2{font-size:18px;margin:0 0 10px}
@@ -55,10 +74,12 @@ button.red{background:var(--red);color:#fff}
 </style>
 </head>
 <body>
-<header><button class="alt" id="setbtn"></button></header>
+<header><div class="seg"><button id="m3">3D</button><button class="alt" id="m2">2D</button></div><button class="alt" id="setbtn"></button></header>
 <dialog id="setdlg"></dialog>
+<canvas id="cv3"></canvas><div id="hit"></div>
 <main id="app"></main>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 // ---------- Regole ----------
 // Ordine crescente dei valori dichiarabili: normali, coppie, Tokyo (21).
@@ -72,7 +93,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 
 function Game(pl,onChange,ranked,opts){
   const O=Object.assign({lives:10,td:10,tc:10},opts||{});
-  const g={p:pl.map(x=>({name:x.name,bot:x.bot,lives:O.lives,rp:x.rp||0})),cur:0,claim:null,by:null,phase:'declare',roll:0,log:[],over:null,rev:null,deadline:null,ranked:!!ranked,place:pl.map(()=>null),rdy:new Set(),opts:O,pub:0};
+  const g={p:pl.map(x=>({name:x.name,bot:x.bot,lives:O.lives,rp:x.rp||0,av:x.av})),cur:0,claim:null,by:null,phase:'declare',roll:0,log:[],over:null,rev:null,deadline:null,ranked:!!ranked,place:pl.map(()=>null),rdy:new Set(),opts:O,pub:0};
   const L=t=>{g.log.push(t);if(g.log.length>8)g.log.shift()};
   const alive=i=>g.p[i].lives>0;
   const next=i=>{let j=i;do{j=(j+1)%g.p.length}while(!alive(j));return j};
@@ -146,23 +167,24 @@ const clampN=(id,lo,hi,d)=>{const e=document.getElementById(id);return Math.min(
 function startSolo(){
   const n=+document.getElementById('nb').value,name=nm();
   ROPTS={lives:clampN('sl',1,99,10),td:clampN('sd',3,120,10),tc:clampN('sc',3,120,10)};
-  room=[{name,bot:false}];for(let i=0;i<n;i++)room.push({name:BOTS[i],bot:true});
+  room=[{name,bot:false,av:getAv()}];for(let i=0;i<n;i++)room.push({name:BOTS[i],bot:true,av:rndAv()});
   isHost=true;rnkOn=0;pubN=0;conns=[];G=Game(room,sync,false,ROPTS);sync();
 }
 let maxN=8,pubN=0,rnkOn=0,ROPTS={lives:10,td:10,tc:10},banned=new Set();
 const myDid=()=>{try{let d=localStorage.getItem('tokyo-did');if(!d){d=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem('tokyo-did',d)}return d}catch(e){return'x'}};
 function hostSetup(name,max,pub,rd){
-  isHost=true;maxN=max;pubN=pub||0;rnkOn=rd?1:0;ROPTS={lives:10,td:10,tc:10};banned=new Set();room=[{name,bot:false,rp:getRP(),did:myDid()}];sendLobby();
+  isHost=true;maxN=max;pubN=pub||0;rnkOn=rd?1:0;ROPTS={lives:10,td:10,tc:10};banned=new Set();room=[{name,bot:false,rp:getRP(),did:myDid(),av:getAv()}];sendLobby();
   peer.on('connection',c=>{
     c.on('data',m=>{
       if(m.t==='join'){
         const nl=String(m.name).trim().toLowerCase();
         if(banned.has(m.did)||banned.has(nl)){c.send({t:'banned'});setTimeout(()=>c.close(),300);return}
         if(G||room.length>=maxN){c.send({t:'full'});setTimeout(()=>c.close(),300);return}
-        room.push({name:String(m.name).trim().slice(0,20)||'Player',bot:false,rp:Math.max(0,+m.rp||0),did:m.did,conn:c});sendLobby();
+        room.push({name:String(m.name).trim().slice(0,20)||'Player',bot:false,rp:Math.max(0,+m.rp||0),did:m.did,av:sanAv(m.av),conn:c});sendLobby();
         if(pubN&&room.length===maxN)setTimeout(()=>{if(!G&&room.length===maxN)startRoom()},800);
       }else if(m.t==='act'&&G){const i=room.findIndex(r=>r.conn===c);if(i>0)G.act(i,m.a,+m.v)}
       else if(m.t==='again'){const i=room.findIndex(r=>r.conn===c);if(i>0)again(i)}
+      else if(m.t==='look'){const i=room.findIndex(r=>r.conn===c);if(i>0)LK[i]=[+m.y||0,+m.p||0]}
     });
     c.on('close',()=>{
       const i=room.findIndex(r=>r.conn===c);if(i<1)return;
@@ -185,6 +207,7 @@ function attach(c,onFull){
     if(m.t==='lobby')renderLobby(m,false);
     else if(m.t==='view')renderGame(m);
     else if(m.t==='full'){if(onFull)onFull();else alert(t('full'))}
+    else if(m.t==='looks')S3.rl=m.l;
     else if(m.t==='kicked'||m.t==='banned'){c.moved=1;msgScreen(m.t)}
   });
   c.on('close',()=>{if(!G&&!c.moved)app.innerHTML+='<p class="mut">'+t('err')+'</p>'});
@@ -196,7 +219,7 @@ function joinRoom(){
   peer.on('error',e=>alert(e.type==='peer-unavailable'?t('nf'):t('err')+' ('+e.type+')'));
   peer.on('open',()=>{
     conn=peer.connect('tokyo-'+c,{reliable:true});
-    conn.on('open',()=>conn.send({t:'join',name,rp:getRP(),did:myDid()}));
+    conn.on('open',()=>conn.send({t:'join',name,rp:getRP(),did:myDid(),av:getAv()}));
     attach(conn);
   });
 }
@@ -216,7 +239,7 @@ function findMatch(n,s=0,rd=0){
   });
   p.on('open',()=>{
     const c=p.connect('tokyo-'+(rd?'r':'q')+n+'-'+s,{reliable:true});
-    c.on('open',()=>c.send({t:'join',name,rp:getRP()}));
+    c.on('open',()=>c.send({t:'join',name,rp:getRP(),av:getAv()}));
     attach(c,()=>{c.moved=1;nextSlot()});
     c.on('data',m=>{if(m.t==='lobby'&&!done){done=1;clearTimeout(tm);peer=p;conn=c}});
   });
@@ -231,7 +254,7 @@ function startRoom(){G=Game(room,sync,!!rnkOn,ROPTS);G.pub=pubN;conns=room.map(r
 function rematchCheck(){
   if(!G||!G.over)return;
   if(G.p.every((p,j)=>p.bot||G.rdy.has(j))){
-    G=Game(G.p.map(p=>({name:p.name,bot:p.bot,rp:p.rp})),sync,false,G.opts);G.pub=pubN;
+    G=Game(G.p.map(p=>({name:p.name,bot:p.bot,rp:p.rp,av:p.av})),sync,false,G.opts);G.pub=pubN;
   }
   sync();
 }
@@ -252,28 +275,28 @@ function hostMod(kind,i){
   r.conn.send({t:kind==='ban'?'banned':'kicked'});
   room.splice(i,1);const c=r.conn;setTimeout(()=>c.close(),300);sendLobby();
 }
-function msgScreen(k){scr=()=>msgScreen(k);app.innerHTML=`<h1>Tokyo</h1><section><p>${t(k)}</p></section><button onclick="location.reload()">${t('home')}</button>`}
+function msgScreen(k){scr=()=>msgScreen(k);document.body.classList.remove('ingame');app.innerHTML=`<h1>Tokyo</h1><section><p>${t(k)}</p></section><button onclick="location.reload()">${t('home')}</button>`}
 function act(a,v){if(isHost)G.act(0,a,v);else conn&&conn.send({t:'act',a,v})}
 
 // ---------- Languages (English is the default) ----------
 const LANGS={"en": "English", "it": "Italiano", "es": "Español", "de": "Deutsch", "fr": "Français", "pt": "Português", "ru": "Русский", "zh": "中文", "ja": "日本語", "ko": "한국어", "ar": "العربية", "hi": "हिन्दी", "tr": "Türkçe", "nl": "Nederlands", "pl": "Polski"};
-const KEYS="sub name vsbots play rnd find friends create code join rules rtxt players search cancel start addbot rmbot wait you last turn wins again ask call bel tkh rolled any higher mustlie secD secC rev truth bluff pair err full nf auto unr rnkd yrank leftpen tiers signin register user pass erru errp taken bad logout as localnote guest asg errn home ready leavebtn leave leaveR kick ban kicked banned setlives settd settc settings personal bgcol txtcol btncol langsec reset close boxcol".split(' ');
+const KEYS="sub name vsbots play rnd find friends create code join rules rtxt players search cancel start addbot rmbot wait you last turn wins again ask call bel tkh rolled any higher mustlie secD secC rev truth bluff pair err full nf auto unr rnkd yrank leftpen tiers signin register user pass erru errp taken bad logout as localnote guest asg errn home ready leavebtn leave leaveR kick ban kicked banned setlives settd settc settings personal bgcol txtcol btncol langsec reset close boxcol char face acc cloth pfp hair pfpc pfpu".split(' ');
 const RAW={
-en:"Two dice, one bluff. Run out of lives and you're out.|Your name|Play vs bots|Play|Random players|Find a match|With friends|Create room|Room code|Join|Rules|10 lives each. Roll two hidden dice, higher digit first (5 and 2 = 52). Order: 31–65, then pairs (11–66), then Tokyo (21). Declare a number, true or false. The next player can call it (a liar loses 1 life, otherwise the caller loses 1, or 2 on Tokyo) or believe it (they roll and must declare higher; if they can't beat it, they must lie; believing Tokyo costs 1 life). 10 seconds per decision or you lose 1 life.|Players|Looking for players…|Cancel|Start game|Add bot|Remove bot|Waiting for the host to start…|you|Last claim|Turn: {n}|{n} wins|New game|{n} claimed {v}. What do you do?|Call|Believe|Believing costs 1 life right away. Calling a truth costs 2.|You rolled. Only you can see it.|Declare a number|Declare higher than {v}|Your roll is too low: you must lie|seconds to declare|seconds to choose|{n} had claimed {v}. The dice were:|Told the truth|It was a bluff|Pair of {n}|Connection failed. Try again.|Room full or already started.|Room not found.|The match starts when the room is full.|Unranked|Ranked|Your rank|You left a ranked game: points deducted.|Copper,Bronze,Silver,Gold,Platinum,Emerald,Diamond,Champion|Sign in|Sign up|Username|Password|Username: 3–20 characters|Password: at least 6 characters|Username already taken on this device.|Wrong username or password.|Sign out|Signed in as {n}|Accounts are saved in this browser only.|Play as guest|Playing as guest: {n}|Name: 3–20 characters|Back to Home|Waiting for players… {a}/{b} ready|Leave game|Are you sure you want to leave?|Are you sure you want to leave? You will lose rank points.|Kick|Ban|You were kicked from the room.|You have been banned from this room.|Lives|Time to declare (seconds)|Time to choose (seconds)|Settings|Personalization|Background color|Text color|Button color|Language|Reset|Close|Box color",
-it:"Due dadi, un bluff. Finisci le vite e sei fuori.|Il tuo nome|Contro i bot|Gioca|Giocatori casuali|Trova partita|Con gli amici|Crea stanza|Codice stanza|Entra|Regole|10 vite a testa. Tira due dadi nascosti, la cifra più alta fa le decine (5 e 2 = 52). Ordine: 31–65, poi le coppie (11–66), poi Tokyo (21). Dichiara un numero, vero o falso. Il giocatore dopo può scoprire (chi mentiva perde 1 vita, altrimenti la perde chi scopre, 2 se è Tokyo) o credere (tira e deve dichiarare più alto; se non riesce, deve mentire; credere a Tokyo costa 1 vita). 10 secondi per ogni decisione o perdi 1 vita.|Giocatori|Cerco giocatori…|Annulla|Avvia partita|Aggiungi bot|Togli bot|In attesa che il creatore avvii la partita…|tu|Ultima dichiarazione|Tocca a {n}|Vince {n}|Nuova partita|{n} ha dichiarato {v}. Che fai?|Scopri|Credo|Credere costa subito 1 vita. Scoprire una verità ne costa 2.|Hai tirato. Solo tu lo vedi.|Dichiara un numero|Dichiara più di {v}|Il tuo tiro è troppo basso: devi mentire|secondi per dichiarare|secondi per scegliere|{n} aveva dichiarato {v}. I dadi erano:|Diceva la verità|Era una bugia|Coppia di {n}|Connessione non riuscita. Riprova.|Stanza piena o partita già iniziata.|Stanza non trovata.|La partita parte quando la stanza è piena.|Non classificata|Classificata|Il tuo rank|Hai abbandonato una partita classificata: punti detratti.|Rame,Bronzo,Argento,Oro,Platino,Smeraldo,Diamante,Campione|Accedi|Registrati|Nome utente|Password|Nome utente: 3–20 caratteri|Password: almeno 6 caratteri|Nome utente già usato su questo dispositivo.|Nome utente o password errati.|Esci|Accesso come {n}|Gli account sono salvati solo in questo browser.|Gioca come ospite|Giochi come ospite: {n}|Nome: 3–20 caratteri|Torna alla Home|In attesa dei giocatori… {a}/{b} pronti|Esci dalla partita|Sei sicuro di volere uscire?|Sei sicuro di volere uscire? Perderai punti del tuo rank.|Espelli|Banna|Sei stato espulso dalla stanza.|Sei stato bannato da questa stanza.|Vite|Tempo per dichiarare (secondi)|Tempo per scegliere (secondi)|Impostazioni|Personalizzazione|Colore dello sfondo|Colore delle scritte|Colore dei pulsanti|Lingua|Ripristina|Chiudi|Colore delle caselle",
-es:"Dos dados, un farol. Sin vidas, quedas fuera.|Tu nombre|Contra bots|Jugar|Jugadores al azar|Buscar partida|Con amigos|Crear sala|Código de sala|Unirse|Reglas|10 vidas cada uno. Tira dos dados ocultos, el dígito mayor va primero (5 y 2 = 52). Orden: 31–65, luego parejas (11–66), luego Tokyo (21). Declara un número, verdadero o falso. El siguiente jugador puede descubrir (quien mentía pierde 1 vida; si no, la pierde quien descubre, 2 si es Tokyo) o creer (tira y debe declarar más alto; si no puede, debe mentir; creer un Tokyo cuesta 1 vida). 10 segundos por decisión o pierdes 1 vida.|Jugadores|Buscando jugadores…|Cancelar|Empezar partida|Añadir bot|Quitar bot|Esperando a que el anfitrión empiece…|tú|Última declaración|Turno de {n}|¡Gana {n}!|Nueva partida|{n} declaró {v}. ¿Qué haces?|Descubrir|Creer|Creer cuesta 1 vida al instante. Descubrir una verdad cuesta 2.|Has tirado. Solo tú lo ves.|Declara un número|Declara más que {v}|Tu tirada es demasiado baja: debes mentir|segundos para declarar|segundos para elegir|{n} había declarado {v}. Los dados eran:|Decía la verdad|Era un farol|Pareja de {n}|Error de conexión. Inténtalo de nuevo.|Sala llena o partida ya empezada.|Sala no encontrada.|La partida empieza cuando la sala está llena.|Normal|Competitiva|Tu rango|Abandonaste una partida competitiva: se restaron puntos.|Cobre,Bronce,Plata,Oro,Platino,Esmeralda,Diamante,Campeón|Iniciar sesión|Registrarse|Usuario|Contraseña|Usuario: 3–20 caracteres|Contraseña: mínimo 6 caracteres|Ese usuario ya existe en este dispositivo.|Usuario o contraseña incorrectos.|Cerrar sesión|Sesión iniciada como {n}|Las cuentas se guardan solo en este navegador.|Jugar como invitado|Jugando como invitado: {n}|Nombre: 3–20 caracteres|Volver al inicio|Esperando jugadores… {a}/{b} listos|Salir de la partida|¿Seguro que quieres salir?|¿Seguro que quieres salir? Perderás puntos de rango.|Expulsar|Vetar|Te han expulsado de la sala.|Te han vetado de esta sala.|Vidas|Tiempo para declarar (segundos)|Tiempo para elegir (segundos)|Ajustes|Personalización|Color de fondo|Color del texto|Color de los botones|Idioma|Restablecer|Cerrar|Color de los recuadros",
-de:"Zwei Würfel, ein Bluff. Ohne Leben bist du raus.|Dein Name|Gegen Bots|Spielen|Zufällige Spieler|Spiel finden|Mit Freunden|Raum erstellen|Raumcode|Beitreten|Regeln|Jeder hat 10 Leben. Wirf zwei verdeckte Würfel, die höhere Ziffer steht vorn (5 und 2 = 52). Rangfolge: 31–65, dann Pasche (11–66), dann Tokyo (21). Nenne eine Zahl, wahr oder falsch. Der nächste Spieler kann aufdecken (wer gelogen hat, verliert 1 Leben, sonst der Aufdecker, bei Tokyo 2) oder glauben (er würfelt und muss höher ansagen; schafft er es nicht, muss er lügen; Tokyo zu glauben kostet 1 Leben). 10 Sekunden pro Entscheidung, sonst verlierst du 1 Leben.|Spieler|Suche Spieler…|Abbrechen|Spiel starten|Bot hinzufügen|Bot entfernen|Warte auf den Host…|du|Letzte Ansage|{n} ist dran|{n} gewinnt|Neues Spiel|{n} hat {v} angesagt. Was tust du?|Aufdecken|Glauben|Glauben kostet sofort 1 Leben. Eine Wahrheit aufzudecken kostet 2.|Du hast gewürfelt. Nur du siehst es.|Sag eine Zahl an|Sag mehr als {v} an|Dein Wurf ist zu niedrig: Du musst lügen|Sekunden zum Ansagen|Sekunden zum Entscheiden|{n} hatte {v} angesagt. Die Würfel waren:|Sagte die Wahrheit|Es war ein Bluff|Pasch {n}|Verbindung fehlgeschlagen. Versuch es nochmal.|Raum voll oder Spiel läuft schon.|Raum nicht gefunden.|Das Spiel startet, sobald der Raum voll ist.|Ungewertet|Gewertet|Dein Rang|Du hast ein gewertetes Spiel verlassen: Punkte abgezogen.|Kupfer,Bronze,Silber,Gold,Platin,Smaragd,Diamant,Champion|Anmelden|Registrieren|Benutzername|Passwort|Benutzername: 3–20 Zeichen|Passwort: mindestens 6 Zeichen|Benutzername auf diesem Gerät bereits vergeben.|Benutzername oder Passwort falsch.|Abmelden|Angemeldet als {n}|Konten werden nur in diesem Browser gespeichert.|Als Gast spielen|Du spielst als Gast: {n}|Name: 3–20 Zeichen|Zurück zur Startseite|Warte auf Spieler… {a}/{b} bereit|Spiel verlassen|Bist du sicher, dass du gehen willst?|Bist du sicher, dass du gehen willst? Du verlierst Rangpunkte.|Rauswerfen|Sperren|Du wurdest aus dem Raum geworfen.|Du wurdest aus diesem Raum gesperrt.|Leben|Zeit zum Ansagen (Sekunden)|Zeit zum Entscheiden (Sekunden)|Einstellungen|Personalisierung|Hintergrundfarbe|Textfarbe|Schaltflächenfarbe|Sprache|Zurücksetzen|Schließen|Farbe der Felder",
-fr:"Deux dés, un bluff. Plus de vies, tu es éliminé.|Ton nom|Contre des bots|Jouer|Joueurs au hasard|Trouver une partie|Entre amis|Créer un salon|Code du salon|Rejoindre|Règles|10 vies chacun. Lance deux dés cachés, le plus grand chiffre en premier (5 et 2 = 52). Ordre : 31–65, puis les doubles (11–66), puis Tokyo (21). Annonce un nombre, vrai ou faux. Le joueur suivant peut découvrir (le menteur perd 1 vie, sinon c'est celui qui découvre, 2 pour Tokyo) ou croire (il lance et doit annoncer plus haut ; s'il ne peut pas, il doit mentir ; croire Tokyo coûte 1 vie). 10 secondes par décision, sinon tu perds 1 vie.|Joueurs|Recherche de joueurs…|Annuler|Lancer la partie|Ajouter un bot|Retirer un bot|En attente de l'hôte…|toi|Dernière annonce|Au tour de {n}|{n} gagne|Nouvelle partie|{n} a annoncé {v}. Que fais-tu ?|Découvrir|Croire|Croire coûte 1 vie tout de suite. Découvrir une vérité en coûte 2.|Tu as lancé. Toi seul le vois.|Annonce un nombre|Annonce plus que {v}|Ton lancer est trop bas : tu dois mentir|secondes pour annoncer|secondes pour choisir|{n} avait annoncé {v}. Les dés étaient :|Disait vrai|C'était un bluff|Double {n}|Échec de la connexion. Réessaie.|Salon plein ou partie déjà lancée.|Salon introuvable.|La partie démarre quand le salon est plein.|Non classée|Classée|Ton rang|Tu as quitté une partie classée : des points ont été retirés.|Cuivre,Bronze,Argent,Or,Platine,Émeraude,Diamant,Champion|Se connecter|S'inscrire|Nom d'utilisateur|Mot de passe|Nom d'utilisateur : 3 à 20 caractères|Mot de passe : 6 caractères minimum|Nom d'utilisateur déjà pris sur cet appareil.|Nom d'utilisateur ou mot de passe incorrect.|Se déconnecter|Connecté en tant que {n}|Les comptes sont enregistrés uniquement dans ce navigateur.|Jouer en invité|Tu joues en invité : {n}|Nom : 3 à 20 caractères|Retour à l'accueil|En attente des joueurs… {a}/{b} prêts|Quitter la partie|Es-tu sûr de vouloir quitter ?|Es-tu sûr de vouloir quitter ? Tu perdras des points de rang.|Expulser|Bannir|Tu as été expulsé du salon.|Tu as été banni de ce salon.|Vies|Temps pour annoncer (secondes)|Temps pour choisir (secondes)|Paramètres|Personnalisation|Couleur du fond|Couleur du texte|Couleur des boutons|Langue|Réinitialiser|Fermer|Couleur des cadres",
-pt:"Dois dados, um blefe. Sem vidas, você está fora.|Seu nome|Contra bots|Jogar|Jogadores aleatórios|Encontrar partida|Com amigos|Criar sala|Código da sala|Entrar|Regras|10 vidas cada. Role dois dados escondidos, o maior dígito vem primeiro (5 e 2 = 52). Ordem: 31–65, depois pares (11–66), depois Tokyo (21). Declare um número, verdadeiro ou falso. O próximo jogador pode descobrir (quem mentiu perde 1 vida, senão perde quem descobriu, 2 se for Tokyo) ou acreditar (rola e deve declarar mais alto; se não conseguir, deve mentir; acreditar em Tokyo custa 1 vida). 10 segundos por decisão ou você perde 1 vida.|Jogadores|Procurando jogadores…|Cancelar|Iniciar partida|Adicionar bot|Remover bot|Aguardando o anfitrião iniciar…|você|Última declaração|Vez de {n}|{n} venceu|Nova partida|{n} declarou {v}. O que você faz?|Descobrir|Acreditar|Acreditar custa 1 vida na hora. Descobrir uma verdade custa 2.|Você rolou. Só você vê.|Declare um número|Declare mais que {v}|Sua jogada é baixa demais: você deve mentir|segundos para declarar|segundos para escolher|{n} tinha declarado {v}. Os dados eram:|Dizia a verdade|Era um blefe|Par de {n}|Falha na conexão. Tente de novo.|Sala cheia ou partida já iniciada.|Sala não encontrada.|A partida começa quando a sala estiver cheia.|Casual|Ranqueada|Seu rank|Você abandonou uma partida ranqueada: pontos descontados.|Cobre,Bronze,Prata,Ouro,Platina,Esmeralda,Diamante,Campeão|Entrar|Cadastrar|Nome de usuário|Senha|Usuário: 3–20 caracteres|Senha: mínimo de 6 caracteres|Esse usuário já existe neste dispositivo.|Usuário ou senha incorretos.|Sair|Conectado como {n}|As contas ficam salvas apenas neste navegador.|Jogar como convidado|Jogando como convidado: {n}|Nome: 3–20 caracteres|Voltar ao início|Aguardando jogadores… {a}/{b} prontos|Sair da partida|Tem certeza de que quer sair?|Tem certeza de que quer sair? Você perderá pontos de rank.|Expulsar|Banir|Você foi expulso da sala.|Você foi banido desta sala.|Vidas|Tempo para declarar (segundos)|Tempo para escolher (segundos)|Configurações|Personalização|Cor do fundo|Cor do texto|Cor dos botões|Idioma|Redefinir|Fechar|Cor das caixas",
-ru:"Две кости, один блеф. Нет жизней — ты выбыл.|Твоё имя|Против ботов|Играть|Случайные игроки|Найти игру|С друзьями|Создать комнату|Код комнаты|Войти|Правила|У каждого 10 жизней. Брось две скрытые кости, старшая цифра идёт первой (5 и 2 = 52). Порядок: 31–65, затем пары (11–66), затем Tokyo (21). Назови число — правду или ложь. Следующий игрок может вскрыть (лжец теряет 1 жизнь, иначе её теряет вскрывший, 2 при Tokyo) или поверить (он бросает и должен назвать больше; если не может — обязан соврать; вера в Tokyo стоит 1 жизнь). На каждое решение 10 секунд, иначе −1 жизнь.|Игроки|Ищем игроков…|Отмена|Начать игру|Добавить бота|Убрать бота|Ждём, пока хозяин начнёт игру…|ты|Последнее заявление|Ход: {n}|Победил {n}|Новая игра|{n} назвал {v}. Что делаешь?|Вскрыть|Поверить|Поверить в Tokyo — сразу −1 жизнь. Вскрыть правду — −2.|Ты бросил. Видишь только ты.|Назови число|Назови больше {v}|Бросок слишком низкий: придётся соврать|секунд, чтобы назвать|секунд, чтобы выбрать|{n} назвал {v}. Кости были:|Сказал правду|Это был блеф|Пара {n}|Ошибка соединения. Попробуй ещё раз.|Комната полна или игра уже идёт.|Комната не найдена.|Игра начнётся, когда комната заполнится.|Без рейтинга|Рейтинговая|Твой ранг|Ты покинул рейтинговую игру: очки сняты.|Медь,Бронза,Серебро,Золото,Платина,Изумруд,Алмаз,Чемпион|Войти|Регистрация|Имя пользователя|Пароль|Имя пользователя: 3–20 символов|Пароль: минимум 6 символов|Это имя уже занято на этом устройстве.|Неверное имя или пароль.|Выйти|Вы вошли как {n}|Аккаунты хранятся только в этом браузере.|Играть как гость|Ты играешь как гость: {n}|Имя: 3–20 символов|На главную|Ждём игроков… готовы {a}/{b}|Выйти из игры|Точно хочешь выйти?|Точно хочешь выйти? Ты потеряешь очки ранга.|Выгнать|Забанить|Тебя выгнали из комнаты.|Тебя забанили в этой комнате.|Жизни|Время на заявление (секунды)|Время на выбор (секунды)|Настройки|Персонализация|Цвет фона|Цвет текста|Цвет кнопок|Язык|Сбросить|Закрыть|Цвет блоков",
-zh:"两颗骰子，一场虚张声势。生命耗尽即出局。|你的名字|对战机器人|开始|随机玩家|寻找对局|与朋友玩|创建房间|房间代码|加入|规则|每人10点生命。掷两颗隐藏的骰子，大的数字放前面（5和2=52）。大小顺序：31–65，然后是对子（11–66），最后是Tokyo（21）。报一个数字，可真可假。下一位玩家可以开盖（说谎者失去1点生命，否则开盖者失去1点，Tokyo则失去2点）或相信（他要掷骰并报更大的数；报不出就必须说谎；相信Tokyo立刻失去1点）。每次决定限时10秒，超时失去1点生命。|玩家|正在寻找玩家…|取消|开始游戏|添加机器人|移除机器人|等待房主开始…|你|上一个报数|轮到 {n}|{n} 获胜|新游戏|{n} 报了 {v}。你怎么做？|开盖|相信|相信Tokyo会立刻失去1点生命，开盖而对方说真话则失去2点。|你掷了骰子，只有你能看到。|报一个数字|报比 {v} 更大的数|你的点数太小：必须说谎|秒内报数|秒内选择|{n} 报的是 {v}。骰子是：|说的是真话|是虚张声势|对子 {n}|连接失败，请重试。|房间已满或游戏已开始。|找不到房间。|房间满员后自动开始。|非排位|排位|你的段位|你离开了排位赛：已扣分。|紫铜,青铜,白银,黄金,铂金,翡翠,钻石,冠军|登录|注册|用户名|密码|用户名：3–20 个字符|密码：至少 6 个字符|此设备上用户名已被占用。|用户名或密码错误。|退出登录|已登录：{n}|账号仅保存在此浏览器中。|以游客身份游玩|游客身份：{n}|名字：3–20 个字符|返回主页|等待玩家… {a}/{b} 已准备|离开游戏|确定要离开吗？|确定要离开吗？你会失去段位分数。|踢出|封禁|你已被踢出房间。|你已被禁止进入此房间。|生命|报数时间（秒）|选择时间（秒）|设置|个性化|背景颜色|文字颜色|按钮颜色|语言|重置|关闭|方框颜色",
-ja:"2つのサイコロとハッタリ。ライフが尽きたら脱落。|名前|ボットと対戦|プレイ|ランダム対戦|対戦相手を探す|友達と遊ぶ|ルーム作成|ルームコード|参加|ルール|各自ライフ10。伏せたサイコロを2つ振り、大きい数字が十の位（5と2＝52）。強さの順：31〜65、次にゾロ目（11〜66）、最強はTokyo（21）。真偽を問わず数字を宣言します。次の人は見破る（嘘ならライフ−1、本当なら見破った側が−1、Tokyoなら−2）か、信じる（振って、より大きい数を宣言。無理なら嘘をつく。Tokyoを信じるとライフ−1）。各判断は10秒、超えるとライフ−1。|プレイヤー|プレイヤーを探しています…|キャンセル|ゲーム開始|ボット追加|ボット削除|ホストの開始を待っています…|あなた|直前の宣言|{n}の番|{n}の勝ち|新しいゲーム|{n}が{v}を宣言。どうする？|見破る|信じる|信じると即ライフ−1。本当のTokyoを見破ると−2。|サイコロを振りました。あなただけが見えます。|数字を宣言|{v}より大きい数を宣言|出目が低すぎます：嘘をつくしかありません|秒以内に宣言|秒以内に選択|{n}は{v}と宣言していました。サイコロは：|本当でした|ハッタリでした|{n}のゾロ目|接続に失敗しました。もう一度お試しください。|ルームが満員か、ゲーム開始済みです。|ルームが見つかりません。|満員になると自動で開始します。|カジュアル|ランク|あなたのランク|ランクマッチを途中退出したため、ポイントが減りました。|カッパー,ブロンズ,シルバー,ゴールド,プラチナ,エメラルド,ダイヤモンド,チャンピオン|ログイン|新規登録|ユーザー名|パスワード|ユーザー名：3〜20文字|パスワード：6文字以上|このデバイスではそのユーザー名は使われています。|ユーザー名またはパスワードが違います。|ログアウト|{n}でログイン中|アカウントはこのブラウザにのみ保存されます。|ゲストでプレイ|ゲストとしてプレイ中：{n}|名前：3〜20文字|ホームに戻る|プレイヤーを待っています… {a}/{b} 準備完了|ゲームを退出|本当に退出しますか？|本当に退出しますか？ランクポイントが減ります。|キック|BAN|ルームからキックされました。|このルームからBANされました。|ライフ|宣言の制限時間（秒）|選択の制限時間（秒）|設定|カスタマイズ|背景色|文字色|ボタンの色|言語|リセット|閉じる|ボックスの色",
-ko:"주사위 두 개와 블러프. 목숨이 다하면 탈락.|이름|봇과 대전|시작|랜덤 플레이어|게임 찾기|친구와 함께|방 만들기|방 코드|입장|규칙|각자 목숨 10개. 가려진 주사위 두 개를 굴리고, 큰 숫자가 앞에 옵니다(5와 2 = 52). 순서: 31–65, 그다음 쌍둥이(11–66), 마지막이 Tokyo(21). 참이든 거짓이든 숫자를 선언하세요. 다음 사람은 의심(거짓이면 선언자가 목숨 −1, 아니면 의심한 사람이 −1, Tokyo면 −2)하거나 믿을 수 있습니다(굴려서 더 높게 선언해야 하며, 못 하면 거짓말해야 함. Tokyo를 믿으면 목숨 −1). 결정마다 10초, 초과하면 목숨 −1.|플레이어|플레이어를 찾는 중…|취소|게임 시작|봇 추가|봇 제거|방장이 시작하기를 기다리는 중…|나|마지막 선언|{n}의 차례|{n} 승리|새 게임|{n}님이 {v}을(를) 선언했습니다. 어떻게 하시겠어요?|의심|믿기|믿으면 즉시 목숨 −1. 진실을 의심하면 −2.|주사위를 굴렸습니다. 나만 볼 수 있어요.|숫자를 선언하세요|{v}보다 높게 선언하세요|주사위 값이 너무 낮아요: 거짓말을 해야 합니다|초 안에 선언|초 안에 선택|{n}님은 {v}을(를) 선언했습니다. 주사위는:|진실이었어요|블러프였어요|{n} 쌍|연결에 실패했습니다. 다시 시도하세요.|방이 가득 찼거나 이미 시작되었습니다.|방을 찾을 수 없습니다.|방이 가득 차면 자동으로 시작됩니다.|일반|랭크|내 랭크|랭크 게임에서 나가 점수가 차감되었습니다.|코퍼,브론즈,실버,골드,플래티넘,에메랄드,다이아몬드,챔피언|로그인|회원가입|사용자 이름|비밀번호|사용자 이름: 3~20자|비밀번호: 6자 이상|이 기기에서 이미 사용 중인 이름입니다.|사용자 이름 또는 비밀번호가 틀렸습니다.|로그아웃|{n}(으)로 로그인됨|계정은 이 브라우저에만 저장됩니다.|게스트로 플레이|게스트로 플레이 중: {n}|이름: 3~20자|홈으로 돌아가기|플레이어 대기 중… {a}/{b} 준비 완료|게임 나가기|정말 나가시겠어요?|정말 나가시겠어요? 랭크 점수를 잃게 됩니다.|강퇴|차단|방에서 강퇴되었습니다.|이 방에서 차단되었습니다.|목숨|선언 제한 시간(초)|선택 제한 시간(초)|설정|개인 설정|배경색|글자색|버튼 색상|언어|초기화|닫기|상자 색상",
-ar:"نردان وخدعة واحدة. إذا نفدت أرواحك تخرج.|اسمك|ضد الروبوتات|العب|لاعبون عشوائيون|ابحث عن مباراة|مع الأصدقاء|إنشاء غرفة|رمز الغرفة|انضم|القواعد|لكل لاعب 10 أرواح. ارمِ نردين مخفيين والرقم الأكبر أولاً (5 و2 = 52). الترتيب: 31–65 ثم الأزواج (11–66) ثم Tokyo (21). أعلن رقماً صادقاً أو كاذباً. يمكن للاعب التالي الكشف (الكاذب يخسر روحاً، وإلا يخسرها من كشف، وروحين مع Tokyo) أو التصديق (يرمي ويجب أن يعلن رقماً أعلى؛ وإن لم يستطع فعليه الكذب؛ تصديق Tokyo يكلف روحاً). لديك 10 ثوانٍ لكل قرار وإلا تخسر روحاً.|اللاعبون|جارٍ البحث عن لاعبين…|إلغاء|ابدأ اللعبة|أضف روبوتاً|أزل روبوتاً|بانتظار بدء المضيف…|أنت|آخر إعلان|دور {n}|فاز {n}|لعبة جديدة|أعلن {n} الرقم {v}. ماذا تفعل؟|اكشف|صدّق|التصديق يكلف روحاً فوراً. كشف الصدق يكلف روحين.|رميت النردين. أنت وحدك ترى النتيجة.|أعلن رقماً|أعلن رقماً أعلى من {v}|رميتك منخفضة جداً: عليك أن تكذب|ثانية للإعلان|ثانية للاختيار|كان {n} قد أعلن {v}. النردان كانا:|كان صادقاً|كانت خدعة|زوج {n}|فشل الاتصال. حاول مجدداً.|الغرفة ممتلئة أو اللعبة بدأت.|الغرفة غير موجودة.|تبدأ اللعبة عندما تمتلئ الغرفة.|غير مصنفة|مصنفة|رتبتك|غادرت مباراة مصنفة: تم خصم النقاط.|نحاسي,برونزي,فضي,ذهبي,بلاتيني,زمردي,ماسي,بطل|تسجيل الدخول|إنشاء حساب|اسم المستخدم|كلمة المرور|اسم المستخدم: 3–20 حرفاً|كلمة المرور: 6 أحرف على الأقل|اسم المستخدم مستخدم بالفعل على هذا الجهاز.|اسم المستخدم أو كلمة المرور غير صحيحة.|تسجيل الخروج|مسجّل الدخول باسم {n}|تُحفظ الحسابات في هذا المتصفح فقط.|العب كضيف|تلعب كضيف: {n}|الاسم: 3–20 حرفاً|العودة إلى الرئيسية|بانتظار اللاعبين… {a}/{b} جاهزون|مغادرة اللعبة|هل أنت متأكد أنك تريد المغادرة؟|هل أنت متأكد أنك تريد المغادرة؟ ستخسر نقاط الرتبة.|طرد|حظر|تم طردك من الغرفة.|تم حظرك من هذه الغرفة.|الأرواح|وقت الإعلان (ثوانٍ)|وقت الاختيار (ثوانٍ)|الإعدادات|التخصيص|لون الخلفية|لون النص|لون الأزرار|اللغة|إعادة ضبط|إغلاق|لون المربعات",
-hi:"दो पासे, एक ब्लफ़। जान खत्म तो आप बाहर।|आपका नाम|बॉट के खिलाफ़|खेलें|रैंडम खिलाड़ी|मैच खोजें|दोस्तों के साथ|रूम बनाएँ|रूम कोड|जुड़ें|नियम|हर खिलाड़ी की 10 जान। दो छिपे पासे फेंकें, बड़ा अंक पहले आता है (5 और 2 = 52)। क्रम: 31–65, फिर जोड़ी (11–66), फिर Tokyo (21)। कोई संख्या बताएँ, सच या झूठ। अगला खिलाड़ी पकड़ सकता है (झूठा 1 जान खोता है, वरना पकड़ने वाला, Tokyo पर 2) या मान सकता है (वह पासे फेंकता है और ऊँची संख्या बतानी होगी; न बता सके तो झूठ बोलना होगा; Tokyo मानने पर 1 जान जाती है)। हर फ़ैसले के लिए 10 सेकंड, वरना 1 जान जाएगी।|खिलाड़ी|खिलाड़ी खोज रहे हैं…|रद्द करें|खेल शुरू करें|बॉट जोड़ें|बॉट हटाएँ|होस्ट के शुरू करने का इंतज़ार…|आप|पिछला दावा|{n} की बारी|{n} जीता|नया खेल|{n} ने {v} बताया। आप क्या करेंगे?|पकड़ें|मानें|मानने पर तुरंत 1 जान जाती है। सच पकड़ने पर 2 जाती हैं।|आपने पासे फेंके। सिर्फ़ आपको दिखते हैं।|संख्या बताएँ|{v} से बड़ी संख्या बताएँ|आपका अंक बहुत कम है: झूठ बोलना होगा|सेकंड में बताएँ|सेकंड में चुनें|{n} ने {v} बताया था। पासे थे:|सच बोला|ब्लफ़ था|{n} की जोड़ी|कनेक्शन विफल। फिर कोशिश करें।|रूम भरा है या खेल शुरू हो चुका है।|रूम नहीं मिला।|रूम भरते ही खेल शुरू हो जाएगा।|अनरैंक्ड|रैंक्ड|आपकी रैंक|आपने रैंक्ड गेम छोड़ा: अंक काटे गए।|कॉपर,ब्रॉन्ज़,सिल्वर,गोल्ड,प्लैटिनम,एमरल्ड,डायमंड,चैंपियन|साइन इन|रजिस्टर करें|यूज़रनेम|पासवर्ड|यूज़रनेम: 3–20 अक्षर|पासवर्ड: कम से कम 6 अक्षर|इस डिवाइस पर यह यूज़रनेम पहले से है।|यूज़रनेम या पासवर्ड गलत है।|साइन आउट|{n} के रूप में साइन इन|अकाउंट सिर्फ़ इसी ब्राउज़र में सेव होते हैं।|अतिथि के रूप में खेलें|अतिथि के रूप में खेल रहे हैं: {n}|नाम: 3–20 अक्षर|होम पर वापस जाएँ|खिलाड़ियों का इंतज़ार… {a}/{b} तैयार|खेल छोड़ें|क्या आप सच में बाहर जाना चाहते हैं?|क्या आप सच में बाहर जाना चाहते हैं? आप रैंक अंक खो देंगे।|बाहर निकालें|प्रतिबंधित करें|आपको रूम से निकाल दिया गया।|आपको इस रूम से प्रतिबंधित कर दिया गया है।|जान|संख्या बताने का समय (सेकंड)|चुनने का समय (सेकंड)|सेटिंग्स|वैयक्तिकरण|बैकग्राउंड का रंग|टेक्स्ट का रंग|बटन का रंग|भाषा|रीसेट करें|बंद करें|बॉक्स का रंग",
-tr:"İki zar, bir blöf. Canların biterse elenirsin.|Adın|Botlara karşı|Oyna|Rastgele oyuncular|Maç bul|Arkadaşlarla|Oda oluştur|Oda kodu|Katıl|Kurallar|Herkesin 10 canı var. Gizli iki zar at, büyük rakam öne yazılır (5 ve 2 = 52). Sıralama: 31–65, sonra çiftler (11–66), sonra Tokyo (21). Doğru ya da yanlış bir sayı söyle. Sıradaki oyuncu açabilir (yalan söyleyen 1 can kaybeder, değilse açan kaybeder, Tokyo'da 2) ya da inanabilir (zar atar ve daha yükseğini söylemelidir; yapamazsa yalan söylemelidir; Tokyo'ya inanmak 1 cana mal olur). Her karar için 10 saniye, yoksa 1 can kaybedersin.|Oyuncular|Oyuncu aranıyor…|İptal|Oyunu başlat|Bot ekle|Bot çıkar|Kurucunun başlatması bekleniyor…|sen|Son iddia|Sıra: {n}|{n} kazandı|Yeni oyun|{n} {v} dedi. Ne yapacaksın?|Aç|İnan|İnanmak hemen 1 can götürür. Doğruyu açmak 2 can götürür.|Zar attın. Sadece sen görürsün.|Bir sayı söyle|{v} sayısından yüksek söyle|Zarın çok düşük: yalan söylemelisin|saniye içinde söyle|saniye içinde seç|{n} {v} demişti. Zarlar:|Doğru söylemiş|Blöftü|{n} çifti|Bağlantı başarısız. Tekrar dene.|Oda dolu ya da oyun başladı.|Oda bulunamadı.|Oda dolunca oyun başlar.|Derecesiz|Dereceli|Rütben|Dereceli bir oyundan ayrıldın: puan düşüldü.|Bakır,Bronz,Gümüş,Altın,Platin,Zümrüt,Elmas,Şampiyon|Giriş yap|Kayıt ol|Kullanıcı adı|Parola|Kullanıcı adı: 3–20 karakter|Parola: en az 6 karakter|Bu kullanıcı adı bu cihazda zaten alınmış.|Kullanıcı adı veya parola yanlış.|Çıkış yap|{n} olarak giriş yapıldı|Hesaplar yalnızca bu tarayıcıda saklanır.|Misafir olarak oyna|Misafir olarak oynuyorsun: {n}|İsim: 3–20 karakter|Ana sayfaya dön|Oyuncular bekleniyor… {a}/{b} hazır|Oyundan ayrıl|Ayrılmak istediğine emin misin?|Ayrılmak istediğine emin misin? Rütbe puanı kaybedeceksin.|At|Yasakla|Odadan atıldın.|Bu odadan yasaklandın.|Can|Söyleme süresi (saniye)|Seçme süresi (saniye)|Ayarlar|Kişiselleştirme|Arka plan rengi|Yazı rengi|Düğme rengi|Dil|Sıfırla|Kapat|Kutu rengi",
-nl:"Twee dobbelstenen, één bluf. Geen levens meer? Dan ben je eruit.|Je naam|Tegen bots|Spelen|Willekeurige spelers|Spel zoeken|Met vrienden|Kamer maken|Kamercode|Meedoen|Regels|Iedereen heeft 10 levens. Gooi twee verborgen dobbelstenen, het hoogste cijfer eerst (5 en 2 = 52). Volgorde: 31–65, dan paren (11–66), dan Tokyo (21). Noem een getal, waar of niet. De volgende speler kan onthullen (een leugenaar verliest 1 leven, anders de onthuller, bij Tokyo 2) of geloven (die gooit en moet hoger noemen; lukt dat niet, dan moet hij liegen; Tokyo geloven kost 1 leven). 10 seconden per beslissing, anders verlies je 1 leven.|Spelers|Spelers zoeken…|Annuleren|Spel starten|Bot toevoegen|Bot verwijderen|Wachten tot de host start…|jij|Laatste bewering|{n} is aan de beurt|{n} wint|Nieuw spel|{n} noemde {v}. Wat doe je?|Onthullen|Geloven|Geloven kost direct 1 leven. Een waarheid onthullen kost er 2.|Je hebt gegooid. Alleen jij ziet het.|Noem een getal|Noem hoger dan {v}|Je worp is te laag: je moet liegen|seconden om te noemen|seconden om te kiezen|{n} had {v} genoemd. De dobbelstenen waren:|Sprak de waarheid|Het was een bluf|Paar van {n}|Verbinding mislukt. Probeer opnieuw.|Kamer vol of spel al begonnen.|Kamer niet gevonden.|Het spel start als de kamer vol is.|Ongerangschikt|Gerangschikt|Jouw rang|Je verliet een gerangschikt spel: punten afgetrokken.|Koper,Brons,Zilver,Goud,Platina,Smaragd,Diamant,Kampioen|Inloggen|Registreren|Gebruikersnaam|Wachtwoord|Gebruikersnaam: 3–20 tekens|Wachtwoord: minstens 6 tekens|Gebruikersnaam is al in gebruik op dit apparaat.|Onjuiste gebruikersnaam of wachtwoord.|Uitloggen|Ingelogd als {n}|Accounts worden alleen in deze browser opgeslagen.|Speel als gast|Je speelt als gast: {n}|Naam: 3–20 tekens|Terug naar Home|Wachten op spelers… {a}/{b} klaar|Spel verlaten|Weet je zeker dat je wilt stoppen?|Weet je zeker dat je wilt stoppen? Je verliest rangpunten.|Verwijderen|Verbannen|Je bent uit de kamer gezet.|Je bent uit deze kamer verbannen.|Levens|Tijd om te noemen (seconden)|Tijd om te kiezen (seconden)|Instellingen|Personalisatie|Achtergrondkleur|Tekstkleur|Knopkleur|Taal|Herstellen|Sluiten|Kleur van de vakken",
-pl:"Dwie kości, jeden blef. Bez żyć odpadasz.|Twoje imię|Przeciw botom|Graj|Losowi gracze|Znajdź grę|Z przyjaciółmi|Utwórz pokój|Kod pokoju|Dołącz|Zasady|Każdy ma 10 żyć. Rzuć dwie ukryte kości, wyższa cyfra idzie pierwsza (5 i 2 = 52). Kolejność: 31–65, potem pary (11–66), potem Tokyo (21). Podaj liczbę, prawdziwą lub nie. Następny gracz może sprawdzić (kłamca traci 1 życie, w przeciwnym razie sprawdzający, przy Tokyo 2) albo uwierzyć (rzuca i musi podać wyższą; jeśli nie może, musi skłamać; uwierzenie w Tokyo kosztuje 1 życie). 10 sekund na decyzję, inaczej tracisz 1 życie.|Gracze|Szukam graczy…|Anuluj|Rozpocznij grę|Dodaj bota|Usuń bota|Czekam, aż gospodarz zacznie…|ty|Ostatnia deklaracja|Tura: {n}|{n} wygrywa|Nowa gra|{n} podał {v}. Co robisz?|Sprawdź|Wierzę|Uwierzenie kosztuje od razu 1 życie. Sprawdzenie prawdy kosztuje 2.|Rzuciłeś kośćmi. Widzisz tylko ty.|Podaj liczbę|Podaj więcej niż {v}|Twój rzut jest za niski: musisz skłamać|sekund na podanie|sekund na wybór|{n} podał {v}. Kości to:|Mówił prawdę|To był blef|Para {n}|Połączenie nie powiodło się. Spróbuj ponownie.|Pokój pełny lub gra już trwa.|Nie znaleziono pokoju.|Gra zacznie się, gdy pokój się zapełni.|Nierankingowa|Rankingowa|Twoja ranga|Opuściłeś grę rankingową: odjęto punkty.|Miedź,Brąz,Srebro,Złoto,Platyna,Szmaragd,Diament,Mistrz|Zaloguj się|Zarejestruj się|Nazwa użytkownika|Hasło|Nazwa użytkownika: 3–20 znaków|Hasło: co najmniej 6 znaków|Ta nazwa jest już zajęta na tym urządzeniu.|Nieprawidłowa nazwa lub hasło.|Wyloguj się|Zalogowano jako {n}|Konta są zapisywane tylko w tej przeglądarce.|Graj jako gość|Grasz jako gość: {n}|Nazwa: 3–20 znaków|Wróć do strony głównej|Czekam na graczy… gotowych {a}/{b}|Opuść grę|Na pewno chcesz wyjść?|Na pewno chcesz wyjść? Stracisz punkty rangi.|Wyrzuć|Zbanuj|Zostałeś wyrzucony z pokoju.|Zostałeś zbanowany w tym pokoju.|Życia|Czas na podanie (sekundy)|Czas na wybór (sekundy)|Ustawienia|Personalizacja|Kolor tła|Kolor tekstu|Kolor przycisków|Język|Przywróć|Zamknij|Kolor ramek"
+en:"Two dice, one bluff. Run out of lives and you're out.|Your name|Play vs bots|Play|Random players|Find a match|With friends|Create room|Room code|Join|Rules|10 lives each. Roll two hidden dice, higher digit first (5 and 2 = 52). Order: 31–65, then pairs (11–66), then Tokyo (21). Declare a number, true or false. The next player can call it (a liar loses 1 life, otherwise the caller loses 1, or 2 on Tokyo) or believe it (they roll and must declare higher; if they can't beat it, they must lie; believing Tokyo costs 1 life). 10 seconds per decision or you lose 1 life.|Players|Looking for players…|Cancel|Start game|Add bot|Remove bot|Waiting for the host to start…|you|Last claim|Turn: {n}|{n} wins|New game|{n} claimed {v}. What do you do?|Call|Believe|Believing costs 1 life right away. Calling a truth costs 2.|You rolled. Only you can see it.|Declare a number|Declare higher than {v}|Your roll is too low: you must lie|seconds to declare|seconds to choose|{n} had claimed {v}. The dice were:|Told the truth|It was a bluff|Pair of {n}|Connection failed. Try again.|Room full or already started.|Room not found.|The match starts when the room is full.|Unranked|Ranked|Your rank|You left a ranked game: points deducted.|Copper,Bronze,Silver,Gold,Platinum,Emerald,Diamond,Champion|Sign in|Sign up|Username|Password|Username: 3–20 characters|Password: at least 6 characters|Username already taken on this device.|Wrong username or password.|Sign out|Signed in as {n}|Accounts are saved in this browser only.|Play as guest|Playing as guest: {n}|Name: 3–20 characters|Back to Home|Waiting for players… {a}/{b} ready|Leave game|Are you sure you want to leave?|Are you sure you want to leave? You will lose rank points.|Kick|Ban|You were kicked from the room.|You have been banned from this room.|Lives|Time to declare (seconds)|Time to choose (seconds)|Settings|Personalization|Background color|Text color|Button color|Language|Reset|Close|Box color|Character|Face|Accessory|Clothes|Profile picture|Hair|My character|Upload an image",
+it:"Due dadi, un bluff. Finisci le vite e sei fuori.|Il tuo nome|Contro i bot|Gioca|Giocatori casuali|Trova partita|Con gli amici|Crea stanza|Codice stanza|Entra|Regole|10 vite a testa. Tira due dadi nascosti, la cifra più alta fa le decine (5 e 2 = 52). Ordine: 31–65, poi le coppie (11–66), poi Tokyo (21). Dichiara un numero, vero o falso. Il giocatore dopo può scoprire (chi mentiva perde 1 vita, altrimenti la perde chi scopre, 2 se è Tokyo) o credere (tira e deve dichiarare più alto; se non riesce, deve mentire; credere a Tokyo costa 1 vita). 10 secondi per ogni decisione o perdi 1 vita.|Giocatori|Cerco giocatori…|Annulla|Avvia partita|Aggiungi bot|Togli bot|In attesa che il creatore avvii la partita…|tu|Ultima dichiarazione|Tocca a {n}|Vince {n}|Nuova partita|{n} ha dichiarato {v}. Che fai?|Scopri|Credo|Credere costa subito 1 vita. Scoprire una verità ne costa 2.|Hai tirato. Solo tu lo vedi.|Dichiara un numero|Dichiara più di {v}|Il tuo tiro è troppo basso: devi mentire|secondi per dichiarare|secondi per scegliere|{n} aveva dichiarato {v}. I dadi erano:|Diceva la verità|Era una bugia|Coppia di {n}|Connessione non riuscita. Riprova.|Stanza piena o partita già iniziata.|Stanza non trovata.|La partita parte quando la stanza è piena.|Non classificata|Classificata|Il tuo rank|Hai abbandonato una partita classificata: punti detratti.|Rame,Bronzo,Argento,Oro,Platino,Smeraldo,Diamante,Campione|Accedi|Registrati|Nome utente|Password|Nome utente: 3–20 caratteri|Password: almeno 6 caratteri|Nome utente già usato su questo dispositivo.|Nome utente o password errati.|Esci|Accesso come {n}|Gli account sono salvati solo in questo browser.|Gioca come ospite|Giochi come ospite: {n}|Nome: 3–20 caratteri|Torna alla Home|In attesa dei giocatori… {a}/{b} pronti|Esci dalla partita|Sei sicuro di volere uscire?|Sei sicuro di volere uscire? Perderai punti del tuo rank.|Espelli|Banna|Sei stato espulso dalla stanza.|Sei stato bannato da questa stanza.|Vite|Tempo per dichiarare (secondi)|Tempo per scegliere (secondi)|Impostazioni|Personalizzazione|Colore dello sfondo|Colore delle scritte|Colore dei pulsanti|Lingua|Ripristina|Chiudi|Colore delle caselle|Personaggio|Faccia|Accessorio|Vestito|Foto profilo|Capelli|Il mio personaggio|Carica un'immagine",
+es:"Dos dados, un farol. Sin vidas, quedas fuera.|Tu nombre|Contra bots|Jugar|Jugadores al azar|Buscar partida|Con amigos|Crear sala|Código de sala|Unirse|Reglas|10 vidas cada uno. Tira dos dados ocultos, el dígito mayor va primero (5 y 2 = 52). Orden: 31–65, luego parejas (11–66), luego Tokyo (21). Declara un número, verdadero o falso. El siguiente jugador puede descubrir (quien mentía pierde 1 vida; si no, la pierde quien descubre, 2 si es Tokyo) o creer (tira y debe declarar más alto; si no puede, debe mentir; creer un Tokyo cuesta 1 vida). 10 segundos por decisión o pierdes 1 vida.|Jugadores|Buscando jugadores…|Cancelar|Empezar partida|Añadir bot|Quitar bot|Esperando a que el anfitrión empiece…|tú|Última declaración|Turno de {n}|¡Gana {n}!|Nueva partida|{n} declaró {v}. ¿Qué haces?|Descubrir|Creer|Creer cuesta 1 vida al instante. Descubrir una verdad cuesta 2.|Has tirado. Solo tú lo ves.|Declara un número|Declara más que {v}|Tu tirada es demasiado baja: debes mentir|segundos para declarar|segundos para elegir|{n} había declarado {v}. Los dados eran:|Decía la verdad|Era un farol|Pareja de {n}|Error de conexión. Inténtalo de nuevo.|Sala llena o partida ya empezada.|Sala no encontrada.|La partida empieza cuando la sala está llena.|Normal|Competitiva|Tu rango|Abandonaste una partida competitiva: se restaron puntos.|Cobre,Bronce,Plata,Oro,Platino,Esmeralda,Diamante,Campeón|Iniciar sesión|Registrarse|Usuario|Contraseña|Usuario: 3–20 caracteres|Contraseña: mínimo 6 caracteres|Ese usuario ya existe en este dispositivo.|Usuario o contraseña incorrectos.|Cerrar sesión|Sesión iniciada como {n}|Las cuentas se guardan solo en este navegador.|Jugar como invitado|Jugando como invitado: {n}|Nombre: 3–20 caracteres|Volver al inicio|Esperando jugadores… {a}/{b} listos|Salir de la partida|¿Seguro que quieres salir?|¿Seguro que quieres salir? Perderás puntos de rango.|Expulsar|Vetar|Te han expulsado de la sala.|Te han vetado de esta sala.|Vidas|Tiempo para declarar (segundos)|Tiempo para elegir (segundos)|Ajustes|Personalización|Color de fondo|Color del texto|Color de los botones|Idioma|Restablecer|Cerrar|Color de los recuadros|Personaje|Cara|Accesorio|Ropa|Foto de perfil|Cabello|Mi personaje|Subir una imagen",
+de:"Zwei Würfel, ein Bluff. Ohne Leben bist du raus.|Dein Name|Gegen Bots|Spielen|Zufällige Spieler|Spiel finden|Mit Freunden|Raum erstellen|Raumcode|Beitreten|Regeln|Jeder hat 10 Leben. Wirf zwei verdeckte Würfel, die höhere Ziffer steht vorn (5 und 2 = 52). Rangfolge: 31–65, dann Pasche (11–66), dann Tokyo (21). Nenne eine Zahl, wahr oder falsch. Der nächste Spieler kann aufdecken (wer gelogen hat, verliert 1 Leben, sonst der Aufdecker, bei Tokyo 2) oder glauben (er würfelt und muss höher ansagen; schafft er es nicht, muss er lügen; Tokyo zu glauben kostet 1 Leben). 10 Sekunden pro Entscheidung, sonst verlierst du 1 Leben.|Spieler|Suche Spieler…|Abbrechen|Spiel starten|Bot hinzufügen|Bot entfernen|Warte auf den Host…|du|Letzte Ansage|{n} ist dran|{n} gewinnt|Neues Spiel|{n} hat {v} angesagt. Was tust du?|Aufdecken|Glauben|Glauben kostet sofort 1 Leben. Eine Wahrheit aufzudecken kostet 2.|Du hast gewürfelt. Nur du siehst es.|Sag eine Zahl an|Sag mehr als {v} an|Dein Wurf ist zu niedrig: Du musst lügen|Sekunden zum Ansagen|Sekunden zum Entscheiden|{n} hatte {v} angesagt. Die Würfel waren:|Sagte die Wahrheit|Es war ein Bluff|Pasch {n}|Verbindung fehlgeschlagen. Versuch es nochmal.|Raum voll oder Spiel läuft schon.|Raum nicht gefunden.|Das Spiel startet, sobald der Raum voll ist.|Ungewertet|Gewertet|Dein Rang|Du hast ein gewertetes Spiel verlassen: Punkte abgezogen.|Kupfer,Bronze,Silber,Gold,Platin,Smaragd,Diamant,Champion|Anmelden|Registrieren|Benutzername|Passwort|Benutzername: 3–20 Zeichen|Passwort: mindestens 6 Zeichen|Benutzername auf diesem Gerät bereits vergeben.|Benutzername oder Passwort falsch.|Abmelden|Angemeldet als {n}|Konten werden nur in diesem Browser gespeichert.|Als Gast spielen|Du spielst als Gast: {n}|Name: 3–20 Zeichen|Zurück zur Startseite|Warte auf Spieler… {a}/{b} bereit|Spiel verlassen|Bist du sicher, dass du gehen willst?|Bist du sicher, dass du gehen willst? Du verlierst Rangpunkte.|Rauswerfen|Sperren|Du wurdest aus dem Raum geworfen.|Du wurdest aus diesem Raum gesperrt.|Leben|Zeit zum Ansagen (Sekunden)|Zeit zum Entscheiden (Sekunden)|Einstellungen|Personalisierung|Hintergrundfarbe|Textfarbe|Schaltflächenfarbe|Sprache|Zurücksetzen|Schließen|Farbe der Felder|Figur|Gesicht|Accessoire|Kleidung|Profilbild|Haare|Meine Figur|Bild hochladen",
+fr:"Deux dés, un bluff. Plus de vies, tu es éliminé.|Ton nom|Contre des bots|Jouer|Joueurs au hasard|Trouver une partie|Entre amis|Créer un salon|Code du salon|Rejoindre|Règles|10 vies chacun. Lance deux dés cachés, le plus grand chiffre en premier (5 et 2 = 52). Ordre : 31–65, puis les doubles (11–66), puis Tokyo (21). Annonce un nombre, vrai ou faux. Le joueur suivant peut découvrir (le menteur perd 1 vie, sinon c'est celui qui découvre, 2 pour Tokyo) ou croire (il lance et doit annoncer plus haut ; s'il ne peut pas, il doit mentir ; croire Tokyo coûte 1 vie). 10 secondes par décision, sinon tu perds 1 vie.|Joueurs|Recherche de joueurs…|Annuler|Lancer la partie|Ajouter un bot|Retirer un bot|En attente de l'hôte…|toi|Dernière annonce|Au tour de {n}|{n} gagne|Nouvelle partie|{n} a annoncé {v}. Que fais-tu ?|Découvrir|Croire|Croire coûte 1 vie tout de suite. Découvrir une vérité en coûte 2.|Tu as lancé. Toi seul le vois.|Annonce un nombre|Annonce plus que {v}|Ton lancer est trop bas : tu dois mentir|secondes pour annoncer|secondes pour choisir|{n} avait annoncé {v}. Les dés étaient :|Disait vrai|C'était un bluff|Double {n}|Échec de la connexion. Réessaie.|Salon plein ou partie déjà lancée.|Salon introuvable.|La partie démarre quand le salon est plein.|Non classée|Classée|Ton rang|Tu as quitté une partie classée : des points ont été retirés.|Cuivre,Bronze,Argent,Or,Platine,Émeraude,Diamant,Champion|Se connecter|S'inscrire|Nom d'utilisateur|Mot de passe|Nom d'utilisateur : 3 à 20 caractères|Mot de passe : 6 caractères minimum|Nom d'utilisateur déjà pris sur cet appareil.|Nom d'utilisateur ou mot de passe incorrect.|Se déconnecter|Connecté en tant que {n}|Les comptes sont enregistrés uniquement dans ce navigateur.|Jouer en invité|Tu joues en invité : {n}|Nom : 3 à 20 caractères|Retour à l'accueil|En attente des joueurs… {a}/{b} prêts|Quitter la partie|Es-tu sûr de vouloir quitter ?|Es-tu sûr de vouloir quitter ? Tu perdras des points de rang.|Expulser|Bannir|Tu as été expulsé du salon.|Tu as été banni de ce salon.|Vies|Temps pour annoncer (secondes)|Temps pour choisir (secondes)|Paramètres|Personnalisation|Couleur du fond|Couleur du texte|Couleur des boutons|Langue|Réinitialiser|Fermer|Couleur des cadres|Personnage|Visage|Accessoire|Vêtements|Photo de profil|Cheveux|Mon personnage|Importer une image",
+pt:"Dois dados, um blefe. Sem vidas, você está fora.|Seu nome|Contra bots|Jogar|Jogadores aleatórios|Encontrar partida|Com amigos|Criar sala|Código da sala|Entrar|Regras|10 vidas cada. Role dois dados escondidos, o maior dígito vem primeiro (5 e 2 = 52). Ordem: 31–65, depois pares (11–66), depois Tokyo (21). Declare um número, verdadeiro ou falso. O próximo jogador pode descobrir (quem mentiu perde 1 vida, senão perde quem descobriu, 2 se for Tokyo) ou acreditar (rola e deve declarar mais alto; se não conseguir, deve mentir; acreditar em Tokyo custa 1 vida). 10 segundos por decisão ou você perde 1 vida.|Jogadores|Procurando jogadores…|Cancelar|Iniciar partida|Adicionar bot|Remover bot|Aguardando o anfitrião iniciar…|você|Última declaração|Vez de {n}|{n} venceu|Nova partida|{n} declarou {v}. O que você faz?|Descobrir|Acreditar|Acreditar custa 1 vida na hora. Descobrir uma verdade custa 2.|Você rolou. Só você vê.|Declare um número|Declare mais que {v}|Sua jogada é baixa demais: você deve mentir|segundos para declarar|segundos para escolher|{n} tinha declarado {v}. Os dados eram:|Dizia a verdade|Era um blefe|Par de {n}|Falha na conexão. Tente de novo.|Sala cheia ou partida já iniciada.|Sala não encontrada.|A partida começa quando a sala estiver cheia.|Casual|Ranqueada|Seu rank|Você abandonou uma partida ranqueada: pontos descontados.|Cobre,Bronze,Prata,Ouro,Platina,Esmeralda,Diamante,Campeão|Entrar|Cadastrar|Nome de usuário|Senha|Usuário: 3–20 caracteres|Senha: mínimo de 6 caracteres|Esse usuário já existe neste dispositivo.|Usuário ou senha incorretos.|Sair|Conectado como {n}|As contas ficam salvas apenas neste navegador.|Jogar como convidado|Jogando como convidado: {n}|Nome: 3–20 caracteres|Voltar ao início|Aguardando jogadores… {a}/{b} prontos|Sair da partida|Tem certeza de que quer sair?|Tem certeza de que quer sair? Você perderá pontos de rank.|Expulsar|Banir|Você foi expulso da sala.|Você foi banido desta sala.|Vidas|Tempo para declarar (segundos)|Tempo para escolher (segundos)|Configurações|Personalização|Cor do fundo|Cor do texto|Cor dos botões|Idioma|Redefinir|Fechar|Cor das caixas|Personagem|Rosto|Acessório|Roupa|Foto de perfil|Cabelo|Meu personagem|Enviar uma imagem",
+ru:"Две кости, один блеф. Нет жизней — ты выбыл.|Твоё имя|Против ботов|Играть|Случайные игроки|Найти игру|С друзьями|Создать комнату|Код комнаты|Войти|Правила|У каждого 10 жизней. Брось две скрытые кости, старшая цифра идёт первой (5 и 2 = 52). Порядок: 31–65, затем пары (11–66), затем Tokyo (21). Назови число — правду или ложь. Следующий игрок может вскрыть (лжец теряет 1 жизнь, иначе её теряет вскрывший, 2 при Tokyo) или поверить (он бросает и должен назвать больше; если не может — обязан соврать; вера в Tokyo стоит 1 жизнь). На каждое решение 10 секунд, иначе −1 жизнь.|Игроки|Ищем игроков…|Отмена|Начать игру|Добавить бота|Убрать бота|Ждём, пока хозяин начнёт игру…|ты|Последнее заявление|Ход: {n}|Победил {n}|Новая игра|{n} назвал {v}. Что делаешь?|Вскрыть|Поверить|Поверить в Tokyo — сразу −1 жизнь. Вскрыть правду — −2.|Ты бросил. Видишь только ты.|Назови число|Назови больше {v}|Бросок слишком низкий: придётся соврать|секунд, чтобы назвать|секунд, чтобы выбрать|{n} назвал {v}. Кости были:|Сказал правду|Это был блеф|Пара {n}|Ошибка соединения. Попробуй ещё раз.|Комната полна или игра уже идёт.|Комната не найдена.|Игра начнётся, когда комната заполнится.|Без рейтинга|Рейтинговая|Твой ранг|Ты покинул рейтинговую игру: очки сняты.|Медь,Бронза,Серебро,Золото,Платина,Изумруд,Алмаз,Чемпион|Войти|Регистрация|Имя пользователя|Пароль|Имя пользователя: 3–20 символов|Пароль: минимум 6 символов|Это имя уже занято на этом устройстве.|Неверное имя или пароль.|Выйти|Вы вошли как {n}|Аккаунты хранятся только в этом браузере.|Играть как гость|Ты играешь как гость: {n}|Имя: 3–20 символов|На главную|Ждём игроков… готовы {a}/{b}|Выйти из игры|Точно хочешь выйти?|Точно хочешь выйти? Ты потеряешь очки ранга.|Выгнать|Забанить|Тебя выгнали из комнаты.|Тебя забанили в этой комнате.|Жизни|Время на заявление (секунды)|Время на выбор (секунды)|Настройки|Персонализация|Цвет фона|Цвет текста|Цвет кнопок|Язык|Сбросить|Закрыть|Цвет блоков|Персонаж|Лицо|Аксессуар|Одежда|Аватар|Волосы|Мой персонаж|Загрузить изображение",
+zh:"两颗骰子，一场虚张声势。生命耗尽即出局。|你的名字|对战机器人|开始|随机玩家|寻找对局|与朋友玩|创建房间|房间代码|加入|规则|每人10点生命。掷两颗隐藏的骰子，大的数字放前面（5和2=52）。大小顺序：31–65，然后是对子（11–66），最后是Tokyo（21）。报一个数字，可真可假。下一位玩家可以开盖（说谎者失去1点生命，否则开盖者失去1点，Tokyo则失去2点）或相信（他要掷骰并报更大的数；报不出就必须说谎；相信Tokyo立刻失去1点）。每次决定限时10秒，超时失去1点生命。|玩家|正在寻找玩家…|取消|开始游戏|添加机器人|移除机器人|等待房主开始…|你|上一个报数|轮到 {n}|{n} 获胜|新游戏|{n} 报了 {v}。你怎么做？|开盖|相信|相信Tokyo会立刻失去1点生命，开盖而对方说真话则失去2点。|你掷了骰子，只有你能看到。|报一个数字|报比 {v} 更大的数|你的点数太小：必须说谎|秒内报数|秒内选择|{n} 报的是 {v}。骰子是：|说的是真话|是虚张声势|对子 {n}|连接失败，请重试。|房间已满或游戏已开始。|找不到房间。|房间满员后自动开始。|非排位|排位|你的段位|你离开了排位赛：已扣分。|紫铜,青铜,白银,黄金,铂金,翡翠,钻石,冠军|登录|注册|用户名|密码|用户名：3–20 个字符|密码：至少 6 个字符|此设备上用户名已被占用。|用户名或密码错误。|退出登录|已登录：{n}|账号仅保存在此浏览器中。|以游客身份游玩|游客身份：{n}|名字：3–20 个字符|返回主页|等待玩家… {a}/{b} 已准备|离开游戏|确定要离开吗？|确定要离开吗？你会失去段位分数。|踢出|封禁|你已被踢出房间。|你已被禁止进入此房间。|生命|报数时间（秒）|选择时间（秒）|设置|个性化|背景颜色|文字颜色|按钮颜色|语言|重置|关闭|方框颜色|角色|脸|配饰|服装|头像|头发|我的角色|上传图片",
+ja:"2つのサイコロとハッタリ。ライフが尽きたら脱落。|名前|ボットと対戦|プレイ|ランダム対戦|対戦相手を探す|友達と遊ぶ|ルーム作成|ルームコード|参加|ルール|各自ライフ10。伏せたサイコロを2つ振り、大きい数字が十の位（5と2＝52）。強さの順：31〜65、次にゾロ目（11〜66）、最強はTokyo（21）。真偽を問わず数字を宣言します。次の人は見破る（嘘ならライフ−1、本当なら見破った側が−1、Tokyoなら−2）か、信じる（振って、より大きい数を宣言。無理なら嘘をつく。Tokyoを信じるとライフ−1）。各判断は10秒、超えるとライフ−1。|プレイヤー|プレイヤーを探しています…|キャンセル|ゲーム開始|ボット追加|ボット削除|ホストの開始を待っています…|あなた|直前の宣言|{n}の番|{n}の勝ち|新しいゲーム|{n}が{v}を宣言。どうする？|見破る|信じる|信じると即ライフ−1。本当のTokyoを見破ると−2。|サイコロを振りました。あなただけが見えます。|数字を宣言|{v}より大きい数を宣言|出目が低すぎます：嘘をつくしかありません|秒以内に宣言|秒以内に選択|{n}は{v}と宣言していました。サイコロは：|本当でした|ハッタリでした|{n}のゾロ目|接続に失敗しました。もう一度お試しください。|ルームが満員か、ゲーム開始済みです。|ルームが見つかりません。|満員になると自動で開始します。|カジュアル|ランク|あなたのランク|ランクマッチを途中退出したため、ポイントが減りました。|カッパー,ブロンズ,シルバー,ゴールド,プラチナ,エメラルド,ダイヤモンド,チャンピオン|ログイン|新規登録|ユーザー名|パスワード|ユーザー名：3〜20文字|パスワード：6文字以上|このデバイスではそのユーザー名は使われています。|ユーザー名またはパスワードが違います。|ログアウト|{n}でログイン中|アカウントはこのブラウザにのみ保存されます。|ゲストでプレイ|ゲストとしてプレイ中：{n}|名前：3〜20文字|ホームに戻る|プレイヤーを待っています… {a}/{b} 準備完了|ゲームを退出|本当に退出しますか？|本当に退出しますか？ランクポイントが減ります。|キック|BAN|ルームからキックされました。|このルームからBANされました。|ライフ|宣言の制限時間（秒）|選択の制限時間（秒）|設定|カスタマイズ|背景色|文字色|ボタンの色|言語|リセット|閉じる|ボックスの色|キャラクター|顔|アクセサリー|服|プロフィール画像|髪型|自分のキャラクター|画像をアップロード",
+ko:"주사위 두 개와 블러프. 목숨이 다하면 탈락.|이름|봇과 대전|시작|랜덤 플레이어|게임 찾기|친구와 함께|방 만들기|방 코드|입장|규칙|각자 목숨 10개. 가려진 주사위 두 개를 굴리고, 큰 숫자가 앞에 옵니다(5와 2 = 52). 순서: 31–65, 그다음 쌍둥이(11–66), 마지막이 Tokyo(21). 참이든 거짓이든 숫자를 선언하세요. 다음 사람은 의심(거짓이면 선언자가 목숨 −1, 아니면 의심한 사람이 −1, Tokyo면 −2)하거나 믿을 수 있습니다(굴려서 더 높게 선언해야 하며, 못 하면 거짓말해야 함. Tokyo를 믿으면 목숨 −1). 결정마다 10초, 초과하면 목숨 −1.|플레이어|플레이어를 찾는 중…|취소|게임 시작|봇 추가|봇 제거|방장이 시작하기를 기다리는 중…|나|마지막 선언|{n}의 차례|{n} 승리|새 게임|{n}님이 {v}을(를) 선언했습니다. 어떻게 하시겠어요?|의심|믿기|믿으면 즉시 목숨 −1. 진실을 의심하면 −2.|주사위를 굴렸습니다. 나만 볼 수 있어요.|숫자를 선언하세요|{v}보다 높게 선언하세요|주사위 값이 너무 낮아요: 거짓말을 해야 합니다|초 안에 선언|초 안에 선택|{n}님은 {v}을(를) 선언했습니다. 주사위는:|진실이었어요|블러프였어요|{n} 쌍|연결에 실패했습니다. 다시 시도하세요.|방이 가득 찼거나 이미 시작되었습니다.|방을 찾을 수 없습니다.|방이 가득 차면 자동으로 시작됩니다.|일반|랭크|내 랭크|랭크 게임에서 나가 점수가 차감되었습니다.|코퍼,브론즈,실버,골드,플래티넘,에메랄드,다이아몬드,챔피언|로그인|회원가입|사용자 이름|비밀번호|사용자 이름: 3~20자|비밀번호: 6자 이상|이 기기에서 이미 사용 중인 이름입니다.|사용자 이름 또는 비밀번호가 틀렸습니다.|로그아웃|{n}(으)로 로그인됨|계정은 이 브라우저에만 저장됩니다.|게스트로 플레이|게스트로 플레이 중: {n}|이름: 3~20자|홈으로 돌아가기|플레이어 대기 중… {a}/{b} 준비 완료|게임 나가기|정말 나가시겠어요?|정말 나가시겠어요? 랭크 점수를 잃게 됩니다.|강퇴|차단|방에서 강퇴되었습니다.|이 방에서 차단되었습니다.|목숨|선언 제한 시간(초)|선택 제한 시간(초)|설정|개인 설정|배경색|글자색|버튼 색상|언어|초기화|닫기|상자 색상|캐릭터|얼굴|액세서리|의상|프로필 사진|머리카락|내 캐릭터|이미지 업로드",
+ar:"نردان وخدعة واحدة. إذا نفدت أرواحك تخرج.|اسمك|ضد الروبوتات|العب|لاعبون عشوائيون|ابحث عن مباراة|مع الأصدقاء|إنشاء غرفة|رمز الغرفة|انضم|القواعد|لكل لاعب 10 أرواح. ارمِ نردين مخفيين والرقم الأكبر أولاً (5 و2 = 52). الترتيب: 31–65 ثم الأزواج (11–66) ثم Tokyo (21). أعلن رقماً صادقاً أو كاذباً. يمكن للاعب التالي الكشف (الكاذب يخسر روحاً، وإلا يخسرها من كشف، وروحين مع Tokyo) أو التصديق (يرمي ويجب أن يعلن رقماً أعلى؛ وإن لم يستطع فعليه الكذب؛ تصديق Tokyo يكلف روحاً). لديك 10 ثوانٍ لكل قرار وإلا تخسر روحاً.|اللاعبون|جارٍ البحث عن لاعبين…|إلغاء|ابدأ اللعبة|أضف روبوتاً|أزل روبوتاً|بانتظار بدء المضيف…|أنت|آخر إعلان|دور {n}|فاز {n}|لعبة جديدة|أعلن {n} الرقم {v}. ماذا تفعل؟|اكشف|صدّق|التصديق يكلف روحاً فوراً. كشف الصدق يكلف روحين.|رميت النردين. أنت وحدك ترى النتيجة.|أعلن رقماً|أعلن رقماً أعلى من {v}|رميتك منخفضة جداً: عليك أن تكذب|ثانية للإعلان|ثانية للاختيار|كان {n} قد أعلن {v}. النردان كانا:|كان صادقاً|كانت خدعة|زوج {n}|فشل الاتصال. حاول مجدداً.|الغرفة ممتلئة أو اللعبة بدأت.|الغرفة غير موجودة.|تبدأ اللعبة عندما تمتلئ الغرفة.|غير مصنفة|مصنفة|رتبتك|غادرت مباراة مصنفة: تم خصم النقاط.|نحاسي,برونزي,فضي,ذهبي,بلاتيني,زمردي,ماسي,بطل|تسجيل الدخول|إنشاء حساب|اسم المستخدم|كلمة المرور|اسم المستخدم: 3–20 حرفاً|كلمة المرور: 6 أحرف على الأقل|اسم المستخدم مستخدم بالفعل على هذا الجهاز.|اسم المستخدم أو كلمة المرور غير صحيحة.|تسجيل الخروج|مسجّل الدخول باسم {n}|تُحفظ الحسابات في هذا المتصفح فقط.|العب كضيف|تلعب كضيف: {n}|الاسم: 3–20 حرفاً|العودة إلى الرئيسية|بانتظار اللاعبين… {a}/{b} جاهزون|مغادرة اللعبة|هل أنت متأكد أنك تريد المغادرة؟|هل أنت متأكد أنك تريد المغادرة؟ ستخسر نقاط الرتبة.|طرد|حظر|تم طردك من الغرفة.|تم حظرك من هذه الغرفة.|الأرواح|وقت الإعلان (ثوانٍ)|وقت الاختيار (ثوانٍ)|الإعدادات|التخصيص|لون الخلفية|لون النص|لون الأزرار|اللغة|إعادة ضبط|إغلاق|لون المربعات|الشخصية|الوجه|الإكسسوار|الملابس|الصورة الشخصية|الشعر|شخصيتي|رفع صورة",
+hi:"दो पासे, एक ब्लफ़। जान खत्म तो आप बाहर।|आपका नाम|बॉट के खिलाफ़|खेलें|रैंडम खिलाड़ी|मैच खोजें|दोस्तों के साथ|रूम बनाएँ|रूम कोड|जुड़ें|नियम|हर खिलाड़ी की 10 जान। दो छिपे पासे फेंकें, बड़ा अंक पहले आता है (5 और 2 = 52)। क्रम: 31–65, फिर जोड़ी (11–66), फिर Tokyo (21)। कोई संख्या बताएँ, सच या झूठ। अगला खिलाड़ी पकड़ सकता है (झूठा 1 जान खोता है, वरना पकड़ने वाला, Tokyo पर 2) या मान सकता है (वह पासे फेंकता है और ऊँची संख्या बतानी होगी; न बता सके तो झूठ बोलना होगा; Tokyo मानने पर 1 जान जाती है)। हर फ़ैसले के लिए 10 सेकंड, वरना 1 जान जाएगी।|खिलाड़ी|खिलाड़ी खोज रहे हैं…|रद्द करें|खेल शुरू करें|बॉट जोड़ें|बॉट हटाएँ|होस्ट के शुरू करने का इंतज़ार…|आप|पिछला दावा|{n} की बारी|{n} जीता|नया खेल|{n} ने {v} बताया। आप क्या करेंगे?|पकड़ें|मानें|मानने पर तुरंत 1 जान जाती है। सच पकड़ने पर 2 जाती हैं।|आपने पासे फेंके। सिर्फ़ आपको दिखते हैं।|संख्या बताएँ|{v} से बड़ी संख्या बताएँ|आपका अंक बहुत कम है: झूठ बोलना होगा|सेकंड में बताएँ|सेकंड में चुनें|{n} ने {v} बताया था। पासे थे:|सच बोला|ब्लफ़ था|{n} की जोड़ी|कनेक्शन विफल। फिर कोशिश करें।|रूम भरा है या खेल शुरू हो चुका है।|रूम नहीं मिला।|रूम भरते ही खेल शुरू हो जाएगा।|अनरैंक्ड|रैंक्ड|आपकी रैंक|आपने रैंक्ड गेम छोड़ा: अंक काटे गए।|कॉपर,ब्रॉन्ज़,सिल्वर,गोल्ड,प्लैटिनम,एमरल्ड,डायमंड,चैंपियन|साइन इन|रजिस्टर करें|यूज़रनेम|पासवर्ड|यूज़रनेम: 3–20 अक्षर|पासवर्ड: कम से कम 6 अक्षर|इस डिवाइस पर यह यूज़रनेम पहले से है।|यूज़रनेम या पासवर्ड गलत है।|साइन आउट|{n} के रूप में साइन इन|अकाउंट सिर्फ़ इसी ब्राउज़र में सेव होते हैं।|अतिथि के रूप में खेलें|अतिथि के रूप में खेल रहे हैं: {n}|नाम: 3–20 अक्षर|होम पर वापस जाएँ|खिलाड़ियों का इंतज़ार… {a}/{b} तैयार|खेल छोड़ें|क्या आप सच में बाहर जाना चाहते हैं?|क्या आप सच में बाहर जाना चाहते हैं? आप रैंक अंक खो देंगे।|बाहर निकालें|प्रतिबंधित करें|आपको रूम से निकाल दिया गया।|आपको इस रूम से प्रतिबंधित कर दिया गया है।|जान|संख्या बताने का समय (सेकंड)|चुनने का समय (सेकंड)|सेटिंग्स|वैयक्तिकरण|बैकग्राउंड का रंग|टेक्स्ट का रंग|बटन का रंग|भाषा|रीसेट करें|बंद करें|बॉक्स का रंग|किरदार|चेहरा|एक्सेसरी|कपड़े|प्रोफ़ाइल फ़ोटो|बाल|मेरा किरदार|इमेज अपलोड करें",
+tr:"İki zar, bir blöf. Canların biterse elenirsin.|Adın|Botlara karşı|Oyna|Rastgele oyuncular|Maç bul|Arkadaşlarla|Oda oluştur|Oda kodu|Katıl|Kurallar|Herkesin 10 canı var. Gizli iki zar at, büyük rakam öne yazılır (5 ve 2 = 52). Sıralama: 31–65, sonra çiftler (11–66), sonra Tokyo (21). Doğru ya da yanlış bir sayı söyle. Sıradaki oyuncu açabilir (yalan söyleyen 1 can kaybeder, değilse açan kaybeder, Tokyo'da 2) ya da inanabilir (zar atar ve daha yükseğini söylemelidir; yapamazsa yalan söylemelidir; Tokyo'ya inanmak 1 cana mal olur). Her karar için 10 saniye, yoksa 1 can kaybedersin.|Oyuncular|Oyuncu aranıyor…|İptal|Oyunu başlat|Bot ekle|Bot çıkar|Kurucunun başlatması bekleniyor…|sen|Son iddia|Sıra: {n}|{n} kazandı|Yeni oyun|{n} {v} dedi. Ne yapacaksın?|Aç|İnan|İnanmak hemen 1 can götürür. Doğruyu açmak 2 can götürür.|Zar attın. Sadece sen görürsün.|Bir sayı söyle|{v} sayısından yüksek söyle|Zarın çok düşük: yalan söylemelisin|saniye içinde söyle|saniye içinde seç|{n} {v} demişti. Zarlar:|Doğru söylemiş|Blöftü|{n} çifti|Bağlantı başarısız. Tekrar dene.|Oda dolu ya da oyun başladı.|Oda bulunamadı.|Oda dolunca oyun başlar.|Derecesiz|Dereceli|Rütben|Dereceli bir oyundan ayrıldın: puan düşüldü.|Bakır,Bronz,Gümüş,Altın,Platin,Zümrüt,Elmas,Şampiyon|Giriş yap|Kayıt ol|Kullanıcı adı|Parola|Kullanıcı adı: 3–20 karakter|Parola: en az 6 karakter|Bu kullanıcı adı bu cihazda zaten alınmış.|Kullanıcı adı veya parola yanlış.|Çıkış yap|{n} olarak giriş yapıldı|Hesaplar yalnızca bu tarayıcıda saklanır.|Misafir olarak oyna|Misafir olarak oynuyorsun: {n}|İsim: 3–20 karakter|Ana sayfaya dön|Oyuncular bekleniyor… {a}/{b} hazır|Oyundan ayrıl|Ayrılmak istediğine emin misin?|Ayrılmak istediğine emin misin? Rütbe puanı kaybedeceksin.|At|Yasakla|Odadan atıldın.|Bu odadan yasaklandın.|Can|Söyleme süresi (saniye)|Seçme süresi (saniye)|Ayarlar|Kişiselleştirme|Arka plan rengi|Yazı rengi|Düğme rengi|Dil|Sıfırla|Kapat|Kutu rengi|Karakter|Yüz|Aksesuar|Kıyafet|Profil resmi|Saç|Karakterim|Resim yükle",
+nl:"Twee dobbelstenen, één bluf. Geen levens meer? Dan ben je eruit.|Je naam|Tegen bots|Spelen|Willekeurige spelers|Spel zoeken|Met vrienden|Kamer maken|Kamercode|Meedoen|Regels|Iedereen heeft 10 levens. Gooi twee verborgen dobbelstenen, het hoogste cijfer eerst (5 en 2 = 52). Volgorde: 31–65, dan paren (11–66), dan Tokyo (21). Noem een getal, waar of niet. De volgende speler kan onthullen (een leugenaar verliest 1 leven, anders de onthuller, bij Tokyo 2) of geloven (die gooit en moet hoger noemen; lukt dat niet, dan moet hij liegen; Tokyo geloven kost 1 leven). 10 seconden per beslissing, anders verlies je 1 leven.|Spelers|Spelers zoeken…|Annuleren|Spel starten|Bot toevoegen|Bot verwijderen|Wachten tot de host start…|jij|Laatste bewering|{n} is aan de beurt|{n} wint|Nieuw spel|{n} noemde {v}. Wat doe je?|Onthullen|Geloven|Geloven kost direct 1 leven. Een waarheid onthullen kost er 2.|Je hebt gegooid. Alleen jij ziet het.|Noem een getal|Noem hoger dan {v}|Je worp is te laag: je moet liegen|seconden om te noemen|seconden om te kiezen|{n} had {v} genoemd. De dobbelstenen waren:|Sprak de waarheid|Het was een bluf|Paar van {n}|Verbinding mislukt. Probeer opnieuw.|Kamer vol of spel al begonnen.|Kamer niet gevonden.|Het spel start als de kamer vol is.|Ongerangschikt|Gerangschikt|Jouw rang|Je verliet een gerangschikt spel: punten afgetrokken.|Koper,Brons,Zilver,Goud,Platina,Smaragd,Diamant,Kampioen|Inloggen|Registreren|Gebruikersnaam|Wachtwoord|Gebruikersnaam: 3–20 tekens|Wachtwoord: minstens 6 tekens|Gebruikersnaam is al in gebruik op dit apparaat.|Onjuiste gebruikersnaam of wachtwoord.|Uitloggen|Ingelogd als {n}|Accounts worden alleen in deze browser opgeslagen.|Speel als gast|Je speelt als gast: {n}|Naam: 3–20 tekens|Terug naar Home|Wachten op spelers… {a}/{b} klaar|Spel verlaten|Weet je zeker dat je wilt stoppen?|Weet je zeker dat je wilt stoppen? Je verliest rangpunten.|Verwijderen|Verbannen|Je bent uit de kamer gezet.|Je bent uit deze kamer verbannen.|Levens|Tijd om te noemen (seconden)|Tijd om te kiezen (seconden)|Instellingen|Personalisatie|Achtergrondkleur|Tekstkleur|Knopkleur|Taal|Herstellen|Sluiten|Kleur van de vakken|Personage|Gezicht|Accessoire|Kleding|Profielfoto|Haar|Mijn personage|Afbeelding uploaden",
+pl:"Dwie kości, jeden blef. Bez żyć odpadasz.|Twoje imię|Przeciw botom|Graj|Losowi gracze|Znajdź grę|Z przyjaciółmi|Utwórz pokój|Kod pokoju|Dołącz|Zasady|Każdy ma 10 żyć. Rzuć dwie ukryte kości, wyższa cyfra idzie pierwsza (5 i 2 = 52). Kolejność: 31–65, potem pary (11–66), potem Tokyo (21). Podaj liczbę, prawdziwą lub nie. Następny gracz może sprawdzić (kłamca traci 1 życie, w przeciwnym razie sprawdzający, przy Tokyo 2) albo uwierzyć (rzuca i musi podać wyższą; jeśli nie może, musi skłamać; uwierzenie w Tokyo kosztuje 1 życie). 10 sekund na decyzję, inaczej tracisz 1 życie.|Gracze|Szukam graczy…|Anuluj|Rozpocznij grę|Dodaj bota|Usuń bota|Czekam, aż gospodarz zacznie…|ty|Ostatnia deklaracja|Tura: {n}|{n} wygrywa|Nowa gra|{n} podał {v}. Co robisz?|Sprawdź|Wierzę|Uwierzenie kosztuje od razu 1 życie. Sprawdzenie prawdy kosztuje 2.|Rzuciłeś kośćmi. Widzisz tylko ty.|Podaj liczbę|Podaj więcej niż {v}|Twój rzut jest za niski: musisz skłamać|sekund na podanie|sekund na wybór|{n} podał {v}. Kości to:|Mówił prawdę|To był blef|Para {n}|Połączenie nie powiodło się. Spróbuj ponownie.|Pokój pełny lub gra już trwa.|Nie znaleziono pokoju.|Gra zacznie się, gdy pokój się zapełni.|Nierankingowa|Rankingowa|Twoja ranga|Opuściłeś grę rankingową: odjęto punkty.|Miedź,Brąz,Srebro,Złoto,Platyna,Szmaragd,Diament,Mistrz|Zaloguj się|Zarejestruj się|Nazwa użytkownika|Hasło|Nazwa użytkownika: 3–20 znaków|Hasło: co najmniej 6 znaków|Ta nazwa jest już zajęta na tym urządzeniu.|Nieprawidłowa nazwa lub hasło.|Wyloguj się|Zalogowano jako {n}|Konta są zapisywane tylko w tej przeglądarce.|Graj jako gość|Grasz jako gość: {n}|Nazwa: 3–20 znaków|Wróć do strony głównej|Czekam na graczy… gotowych {a}/{b}|Opuść grę|Na pewno chcesz wyjść?|Na pewno chcesz wyjść? Stracisz punkty rangi.|Wyrzuć|Zbanuj|Zostałeś wyrzucony z pokoju.|Zostałeś zbanowany w tym pokoju.|Życia|Czas na podanie (sekundy)|Czas na wybór (sekundy)|Ustawienia|Personalizacja|Kolor tła|Kolor tekstu|Kolor przycisków|Język|Przywróć|Zamknij|Kolor ramek|Postać|Twarz|Akcesorium|Ubrania|Zdjęcie profilu|Włosy|Moja postać|Wyślij obraz"
 };
 const T=Object.fromEntries(Object.entries(RAW).map(([l,x])=>[l,x.split('|')]));
 let lang='en';try{lang=localStorage.getItem('tokyo-lang')||'en'}catch(e){}
@@ -330,7 +353,7 @@ const logTxt=e=>e.k==='claim'?`${e.n}: ${lab(e.v)}`:e.k==='bel'?`${e.n}: ${t('be
 
 // ---------- Screens ----------
 function renderAuth(mode){
-  scr=()=>renderAuth(mode);
+  scr=()=>renderAuth(mode);document.body.classList.remove('ingame');
   const up=mode==='up',gs=mode==='guest';
   app.innerHTML=`<h1>Tokyo</h1><p class="mut">${t('sub')}</p>
   <div><button id="ti" class="${mode==='in'?'':'alt'}">${t('signin')}</button><button id="tu" class="${up?'':'alt'}">${t('register')}</button><button id="tg" class="${gs?'':'alt'}">${t('guest')}</button></div>
@@ -355,9 +378,9 @@ function renderAuth(mode){
 }
 function renderHome(){
   if(!acct)return renderAuth('in');
-  scr=renderHome;
+  scr=renderHome;document.body.classList.remove('ingame');
   const nt=notice;notice='';
-  app.innerHTML=`<h1>Tokyo</h1><p class="mut">${t(acct.guest?'asg':'as',{n:esc(acct.n)})} · <button class="alt" id="lo">${t('logout')}</button></p>${nt?`<div class="rev"><b>${esc(nt)}</b></div>`:''}
+  app.innerHTML=`<h1>Tokyo</h1><p class="mut">${chip(getAv(),30)}${t(acct.guest?'asg':'as',{n:esc(acct.n)})} · <button class="alt" id="lo">${t('logout')}</button></p>${nt?`<div class="rev"><b>${esc(nt)}</b></div>`:''}
   <section><h2>${t('vsbots')}</h2>
     <select id="nb">${[1,2,3,4,5,6,7].map(n=>`<option value="${n}"${n===3?' selected':''}>🤖 ${n}</option>`).join('')}</select>
     <button id="solo">${t('play')}</button>
@@ -381,7 +404,7 @@ function renderHome(){
   document.getElementById('jn').onclick=joinRoom;
 }
 function renderLobby(m,host){
-  scr=()=>renderLobby(m,host);
+  scr=()=>renderLobby(m,host);document.body.classList.remove('ingame');
   if(m.pub){app.innerHTML=`<h1>Tokyo</h1><p class="mut">👥 ${m.max} · ${t(m.ranked?'rnkd':'unr')}</p><section><h2>${t('search')} ${m.names.length}/${m.max}</h2>${m.names.map((n,i)=>`<div class="pl"><span>${esc(n)}</span>${m.ranked?badge(m.rps[i]):''}</div>`).join('')}</section>
     <p class="mut">${t('auto')}</p><button class="alt" onclick="location.reload()">${t('cancel')}</button>`;return}
   const o=m.opts||{lives:10,td:10,tc:10};
@@ -399,7 +422,7 @@ function renderLobby(m,host){
   <button id="rb" class="alt">${t('rmbot')}</button>`:`<p class="mut">${t('wait')}</p>`}`;
   if(!host)return;
   document.getElementById('st').onclick=startRoom;
-  document.getElementById('ab').onclick=()=>{const k=room.filter(r=>r.bot).length;if(room.length<maxN){room.push({name:BOTS[k]||'Bot',bot:true});sendLobby()}};
+  document.getElementById('ab').onclick=()=>{const k=room.filter(r=>r.bot).length;if(room.length<maxN){room.push({name:BOTS[k]||'Bot',bot:true,av:rndAv()});sendLobby()}};
   document.getElementById('rb').onclick=()=>{const i=room.map(r=>r.bot).lastIndexOf(true);if(i>0){room.splice(i,1);sendLobby()}};
   [['sl','lives',1,99],['sd','td',3,120],['sc','tc',3,120]].forEach(([id,k,lo,hi])=>{
     const e=document.getElementById(id);
@@ -410,6 +433,7 @@ const faces=v=>[Math.floor(v/10),v%10];
 const diceHtml=v=>`<div class="dice">${faces(v).map(f=>`<div class="die">${f}</div>`).join('')}<span class="tot">${esc(lab(v))}</span></div>`;
 function renderGame(v){
   scr=()=>renderGame(v);lastView=v;tTot=v.tot||10000;
+  if(mode3d&&s3init()){document.body.classList.add('ingame');try{s3update(v)}catch(e){}}else document.body.classList.remove('ingame');
   if(!v.t0)v.t0=Date.now();
   tEnd=v.ms!=null?v.t0+v.ms:null;tLab=t(v.phase==='face'?'secC':'secD');
   if(v.rnk&&!rankRes){
@@ -433,7 +457,7 @@ function renderGame(v){
   else act_=`<p class="mut">${t('turn',{n:esc(v.p[v.cur].name)})}</p>`;
   app.innerHTML=`<h1 style="font-size:40px">Tokyo</h1>
   <section>${v.p.map((p,i)=>`<div class="pl ${i===v.cur&&!v.over?'turn':''} ${p.lives?'':'out'}">
-    <span>${esc(p.name)}${i===v.me?' ('+t('you')+')':''}${v.rnk?' '+badge(p.rp):''}</span><span class="lives">♥ ${p.lives}</span></div>`).join('')}</section>
+    <span>${chip(p.av,24)}${esc(p.name)}${i===v.me?' ('+t('you')+')':''}${v.rnk?' '+badge(p.rp):''}</span><span class="lives">♥ ${p.lives}</span></div>`).join('')}</section>
   ${v.claim!=null&&!v.over?`<p class="mut">${t('last')}</p><div class="claim">${esc(lab(v.claim))}</div>`:''}
   ${v.rev?`<div class="rev"><p class="mut">${t('rev',{n:esc(v.rev.who),v:esc(lab(v.rev.claim))})}</p>${diceHtml(v.rev.roll)}<b>${v.rev.truth?t('truth'):t('bluff')}</b></div>`:''}
   ${rankRes?`<div class="rev"><p class="mut">${t('yrank')}</p>${badge(rankRes.o)} → ${badge(rankRes.nw)} <b>${rankRes.d>0?'+':''}${rankRes.d} RP</b></div>`:''}
@@ -478,6 +502,7 @@ function renderSettings(){
   <h3>${t('personal')}</h3>
   ${[['bg','bgcol'],['box','boxcol'],['ink','txtcol'],['btn','btncol']].map(([k,n])=>`<label class="cl">${t(n)}<input type="color" id="c_${k}" value="${th[k]}"></label>`).join('')}
   <button class="alt" id="c_rs">${t('reset')}</button>
+  ${charSec()}
   <h3>${t('langsec')}</h3>
   <select id="c_lang" aria-label="${t('langsec')}">${Object.entries(LANGS).map(([c,n])=>`<option value="${c}"${c===lang?' selected':''}>${n}</option>`).join('')}</select>
   <p><button id="c_x">${t('close')}</button></p>`;
@@ -488,10 +513,234 @@ function renderSettings(){
     applyLang();renderSettings();scr&&scr();
   };
   document.getElementById('c_x').onclick=()=>d.close();
+  pvMount(getAv());
+  const pu=document.getElementById('pfpu');if(pu){pu.onclick=()=>document.getElementById('pfpf').click();document.getElementById('pfpf').onchange=pfpUpload}
+  d.onclick=e=>{const b=e.target.closest('[data-av]');if(!b)return;const a=getAv();a[b.dataset.av]=+b.dataset.j;setAv(a);renderSettings()};
 }
+let mode3d=true;try{mode3d=localStorage.getItem('tokyo-mode')!=='2d'}catch(e){}
+const applyMode=()=>{document.getElementById('m3').className=mode3d?'':'alt';document.getElementById('m2').className=mode3d?'alt':''};
+[['m3',true],['m2',false]].forEach(([id,v])=>{document.getElementById(id).onclick=()=>{mode3d=v;try{localStorage.setItem('tokyo-mode',v?'3d':'2d')}catch(e){}applyMode();scr&&scr()}});
+applyMode();
 document.getElementById('setbtn').onclick=()=>{renderSettings();document.getElementById('setdlg').showModal()};
 applyTheme();
 applyLang();
+// ---------- Character + 3D table ----------
+const CLC=['#d94141','#3b6fd9','#222831','#3aa05a','#e0b72f'],LK=[];
+const sanAv=a=>{a=a||{};const n=(x,m)=>Math.abs(x|0)%m;const r={f:n(a.f,5),a:n(a.a,5),h:n(a.h,6),c:n(a.c,5),p:n(a.p,2)};
+  if(typeof a.img==='string'&&a.img.startsWith('data:image/jpeg;base64,')&&a.img.length<20000)r.img=a.img;if(!r.img)r.p=0;return r};
+const getAv=()=>{try{const a=JSON.parse(st().getItem('tokyo-av-'+cur)||'{}');a.img=st().getItem('tokyo-pfp-'+cur)||undefined;return sanAv(a)}catch(e){return sanAv()}};
+const setAv=a=>{try{const{img,...b}=a;st().setItem('tokyo-av-'+cur,JSON.stringify(b));if(img)st().setItem('tokyo-pfp-'+cur,img)}catch(e){}};
+const rndAv=()=>sanAv({f:Math.random()*5,a:Math.random()*5,h:Math.random()*6,c:Math.random()*5});
+// Personaggio 3D (usato al tavolo, nei ritratti e nell'anteprima)
+function mkChar(av,R){
+  const T=THREE;R=R||(m=>m);
+  const g=new T.Group(),M=o=>R(new T.MeshStandardMaterial(o));
+  const put=(geo,m,x,y,z,par)=>{const o=new T.Mesh(geo,m);o.position.set(x,y,z);(par||g).add(o);return o};
+  const body=put(new T.CylinderGeometry(.42,.5,.9,20),M({color:CLC[av.c]}),0,1,0);
+  if(av.c===2)put(new T.BoxGeometry(.12,.3,.05),M({color:0xffffff}),0,1.15,.47);
+  const head=new T.Group();head.position.set(0,1.8,0);g.add(head);
+  put(new T.SphereGeometry(.38,24,18),M({map:faceTex(av.f)}),0,0,0,head);
+  const hm=M({color:0x3b2314}),dark=M({color:0x151515}),gold=M({color:0xe0b72f});
+  const cap=()=>put(new T.SphereGeometry(.405,24,12,0,Math.PI*2,0,Math.PI*.32),hm,0,0,-.01,head);
+  if(av.h===1)cap();
+  if(av.h===2){cap();put(new T.BoxGeometry(.78,.85,.2),hm,0,-.2,-.3,head);[-.36,.36].forEach(x=>put(new T.BoxGeometry(.1,.6,.3),hm,x,-.05,-.1,head))}
+  if(av.h===3){cap();for(let i=0;i<7;i++){const q=i*Math.PI/3,o=i<6,c=put(new T.ConeGeometry(.09,.3,6),hm,o?Math.sin(q)*.22:0,.4,o?Math.cos(q)*.22:0,head);if(o)c.rotation.set(Math.cos(q)*.5,0,-Math.sin(q)*.5)}}
+  if(av.h===4)put(new T.SphereGeometry(.5,18,14),hm,0,.16,-.12,head);
+  if(av.h===5){cap();put(new T.SphereGeometry(.15,12,10),hm,0,.5,-.05,head)}
+  if(av.a===1){put(new T.CylinderGeometry(.5,.5,.05,20),dark,0,.32,0,head);put(new T.CylinderGeometry(.3,.3,.32,20),dark,0,.48,0,head)}
+  if(av.a===2)put(new T.CylinderGeometry(.3,.26,.22,5),gold,0,.42,0,head);
+  if(av.a===3)put(new T.BoxGeometry(.62,.12,.06),dark,0,.07,.36,head);
+  if(av.a===4){put(new T.TorusGeometry(.4,.045,8,24,Math.PI),dark,0,0,0,head);[-.4,.4].forEach(x=>put(new T.SphereGeometry(.1,10,8),gold,x,0,0,head))}
+  return{g,head,body};
+}
+function lights(sc){sc.add(new THREE.HemisphereLight(0xffffff,0x665544,1));const d=new THREE.DirectionalLight(0xffffff,.6);d.position.set(1,2,3);sc.add(d)}
+function portrait(av,mode){
+  if(typeof THREE==='undefined')return'';
+  S3.pcache=S3.pcache||{};const k=mode+[av.f,av.a,av.h,av.c];
+  if(S3.pcache[k])return S3.pcache[k];
+  const T=THREE;
+  if(!S3.pr){S3.pr=new T.WebGLRenderer({alpha:true,antialias:true});S3.pr.setSize(96,96);S3.pr.setClearColor(0,0);S3.ps=new T.Scene();lights(S3.ps);S3.pcam=new T.PerspectiveCamera(36,1,.1,20)}
+  const ch=mkChar(av);S3.ps.add(ch.g);
+  if(mode==='head'){S3.pcam.position.set(0,1.85,1.9);S3.pcam.lookAt(0,1.85,0)}else{S3.pcam.position.set(0,1.45,4);S3.pcam.lookAt(0,1.4,0)}
+  S3.pr.render(S3.ps,S3.pcam);const u=S3.pr.domElement.toDataURL('image/png');S3.ps.remove(ch.g);
+  return S3.pcache[k]=u;
+}
+const chip=(a,z)=>{a=sanAv(a);const src=a.p===1&&a.img?a.img:portrait(a,'head');
+  return`<span class="pf" style="width:${z}px;height:${z}px;overflow:hidden;background:${a.p===1?'transparent':CLC[a.c]}">${src?`<img src="${src}" alt="" style="width:100%;height:100%;object-fit:cover">`:''}</span>`};
+function charSec(){
+  const av=getAv();
+  const row=(k,lab,n,mode)=>`<p class="mut">${t(lab)}</p><div class="grid">${Array.from({length:n},(_,j)=>`<button class="alt tb${av[k]===j?' sel':''}" data-av="${k}" data-j="${j}" aria-pressed="${av[k]===j}"><img class="th" src="${portrait({...av,[k]:j},mode)}" alt=""></button>`).join('')}</div>`;
+  return`<h3>${t('char')}</h3><div id="pvh"></div>`+row('f','face',5,'head')+row('h','hair',6,'head')+row('a','acc',5,'head')+row('c','cloth',5,'body')
+    +`<p class="mut">${t('pfp')}</p><div class="grid"><button class="${av.p===0?'':'alt'}" data-av="p" data-j="0">${t('pfpc')}</button><button class="${av.p===1?'':'alt'}" id="pfpu">${t('pfpu')}</button><input type="file" id="pfpf" accept="image/*" hidden></div><p>${chip(av,56)}</p>`;
+}
+function pvMount(av){
+  if(typeof THREE==='undefined')return;
+  const T=THREE;
+  if(!S3.pv){
+    S3.pv=new T.WebGLRenderer({antialias:true,alpha:true});S3.pv.setSize(220,220);S3.pvs=new T.Scene();lights(S3.pvs);
+    S3.pvc=new T.PerspectiveCamera(38,1,.1,20);S3.pvc.position.set(0,1.5,4.6);S3.pvc.lookAt(0,1.35,0);
+    (function lp(n){requestAnimationFrame(lp);const d=document.getElementById('setdlg');if(!d||!d.open||!S3.pch)return;S3.pch.g.rotation.y=Math.sin(n/900)*.6;S3.pv.render(S3.pvs,S3.pvc)})(0);
+  }
+  if(S3.pch)S3.pvs.remove(S3.pch.g);S3.pch=mkChar(av);S3.pvs.add(S3.pch.g);
+  document.getElementById('pvh').appendChild(S3.pv.domElement);
+}
+function pfpUpload(){
+  const f=document.getElementById('pfpf').files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=96;const q=Math.min(im.width,im.height);
+    c.getContext('2d').drawImage(im,(im.width-q)/2,(im.height-q)/2,q,q,0,0,96,96);
+    const a=getAv();a.p=1;a.img=c.toDataURL('image/jpeg',.7);setAv(a);renderSettings()};im.src=r.result};
+  r.readAsDataURL(f);
+}
+const S3={seats:[],look:{y:0,p:-.5}};
+const FQ={1:[0,0,0],6:[Math.PI,0,0],3:[0,0,Math.PI/2],4:[0,0,-Math.PI/2],2:[-Math.PI/2,0,0],5:[Math.PI/2,0,0]};
+function s3init(){
+  if(S3.r)return true;
+  if(typeof THREE==='undefined')return false;
+  try{
+    const T=THREE,cv=document.getElementById('cv3');
+    S3.r=new T.WebGLRenderer({canvas:cv,antialias:true});S3.r.setPixelRatio(Math.min(devicePixelRatio||1,2));
+    S3.sc=new T.Scene();S3.sc.background=new T.Color(0x1b130d);S3.cam=new T.PerspectiveCamera(70,1,.05,60);S3.cam.position.set(0,1.75,3.95);
+    S3.sc.add(new T.HemisphereLight(0xfff1dd,0x40301f,.9));
+    const L=new T.PointLight(0xffd9a0,1.2,25);L.position.set(0,4.2,0);S3.sc.add(L);
+    const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='#8a5a2b';x.fillRect(0,0,256,256);
+    for(let i=0;i<90;i++){x.fillStyle=`rgba(${60+Math.random()*50|0},${30+Math.random()*30|0},10,${.12+Math.random()*.18})`;x.fillRect(Math.random()*256,0,1+Math.random()*3,256)}
+    const wt=new T.CanvasTexture(c);
+    const add=(g,m,y)=>{const o=new T.Mesh(g,m);o.position.y=y;S3.sc.add(o);return o};
+    add(new T.CylinderGeometry(3,3,.18,48),new T.MeshStandardMaterial({map:wt,roughness:.6}),.95);
+    add(new T.CylinderGeometry(.5,.8,.95,16),new T.MeshStandardMaterial({color:0x5a3a1c}),.47);
+    add(new T.CircleGeometry(12,32),new T.MeshStandardMaterial({color:0x2b2018}),0).rotation.x=-Math.PI/2;
+    const P={1:[[1,1]],2:[[0,0],[2,2]],3:[[0,0],[1,1],[2,2]],4:[[0,0],[2,0],[0,2],[2,2]],5:[[0,0],[2,0],[1,1],[0,2],[2,2]],6:[[0,0],[2,0],[0,1],[2,1],[0,2],[2,2]]};
+    S3.dm=[3,4,1,6,2,5].map(n=>{const k=document.createElement('canvas');k.width=k.height=128;const g=k.getContext('2d');g.fillStyle='#f6f1e6';g.fillRect(0,0,128,128);g.fillStyle=n===1?'#d33':'#222';
+      P[n].forEach(([a,b])=>{g.beginPath();g.arc(32+a*32,32+b*32,n===1?15:9,0,7);g.fill()});
+      return new T.MeshStandardMaterial({map:new T.CanvasTexture(k),roughness:.4})});
+    // guardare intorno: mouse (basta muoverlo) o dito (trascina)
+    let rd=false;
+    cv.addEventListener('contextmenu',e=>e.preventDefault());
+    cv.addEventListener('mousedown',e=>{if(e.button===2)rd=true});
+    addEventListener('mouseup',e=>{if(e.button===2)rd=false});
+    addEventListener('mousemove',e=>{if(!rd)return;S3.look.y=Math.max(-1.6,Math.min(1.6,S3.look.y-e.movementX*.005));S3.look.p=Math.max(-1.1,Math.min(.3,S3.look.p-e.movementY*.004))});
+    S3.fov=70;const zoom=f=>{S3.fov=Math.max(30,Math.min(95,f))};
+    addEventListener('wheel',e=>{if(document.body.classList.contains('ingame')&&!e.target.closest('main,dialog'))zoom(S3.fov+Math.sign(e.deltaY)*5)},{passive:true});
+    let tx=null,ty=null,pd=0;const dist=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+    cv.addEventListener('touchstart',e=>{if(e.touches.length===2)pd=dist(e);else{tx=e.touches[0].clientX;ty=e.touches[0].clientY}},{passive:true});
+    cv.addEventListener('touchmove',e=>{
+      if(e.touches.length===2){const nd=dist(e);if(pd)zoom(S3.fov*pd/nd);pd=nd;return}
+      const q=e.touches[0];if(tx==null){tx=q.clientX;ty=q.clientY}
+      S3.look.y=Math.max(-1.6,Math.min(1.6,S3.look.y-(q.clientX-tx)*.006));S3.look.p=Math.max(-1.1,Math.min(.3,S3.look.p-(q.clientY-ty)*.004));tx=q.clientX;ty=q.clientY},{passive:true});
+    cv.addEventListener('touchend',e=>{pd=0;if(e.touches.length===1){tx=e.touches[0].clientX;ty=e.touches[0].clientY}},{passive:true});
+    requestAnimationFrame(s3loop);return true;
+  }catch(e){S3.r=null;return false}
+}
+function faceTex(f){
+  const c=document.createElement('canvas');c.width=512;c.height=256;const g=c.getContext('2d');
+  g.fillStyle='#f2c9a0';g.fillRect(0,0,512,256);g.fillStyle=g.strokeStyle='#2a1a10';g.lineWidth=7;g.lineCap='round';
+  const E=(x,y)=>{g.beginPath();g.arc(x,y,9,0,7);g.fill()},Ln=(a,b,c2,d)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c2,d);g.stroke()},X=128;
+  if(f===1){E(X-34,108);Ln(X+22,108,X+46,108)}else if(f===4){Ln(X-46,112,X-22,112);Ln(X+22,112,X+46,112)}else{E(X-34,108);E(X+34,108)}
+  if(f===2){Ln(X-52,86,X-20,100);Ln(X+20,100,X+52,86)}
+  g.beginPath();if(f===3)g.arc(X,150,11,0,7);else if(f===2||f===4){g.moveTo(X-18,148);g.lineTo(X+18,148)}else g.arc(X,132,28,.15*Math.PI,.85*Math.PI);g.stroke();
+  return new THREE.CanvasTexture(c);
+}
+function mkHand(skin,sleeve,left){
+  const T=THREE,h=new T.Group();
+  const bx=(w,hh,d,m,x,y,z,p)=>{const o=new T.Mesh(new T.BoxGeometry(w,hh,d),m);o.position.set(x,y,z);(p||h).add(o);return o};
+  bx(.2,.045,.2,skin,0,0,0);
+  h.userData.f=[[.075,.7],[.025,.85],[-.025,.8],[-.075,.6]].map(([x,L])=>{const a=new T.Group();a.position.set(x,0,.1);h.add(a);bx(.04,.04,.1*L,skin,0,0,.05*L,a);
+    const b=new T.Group();b.position.set(0,0,.1*L);a.add(b);bx(.036,.036,.085*L,skin,0,0,.042*L,b);return[a,b]});
+  const th=new T.Group();th.position.set(left?-.1:.1,0,.02);th.rotation.y=left?-.6:.6;h.add(th);bx(.045,.04,.1,skin,0,0,.05,th);
+  h.scale.setScalar(1.4);return h;
+}
+function seg(m,a,b){const v=b.clone().sub(a),l=v.length()||.001;m.position.copy(a).addScaledVector(v,.5);m.scale.y=l;m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize())}
+function ik(r){
+  const T=THREE,w=new T.Vector3(0,0,-.14).applyQuaternion(r.hd.quaternion).add(r.hd.position);
+  const d=w.clone().sub(r.sh),L=.8,D=Math.min(d.length(),2*L-.02),dir=d.normalize(),a=D/2,hh=Math.sqrt(Math.max(0,L*L-a*a));
+  const pole=new T.Vector3(r.side*.9,.1,0);pole.sub(dir.clone().multiplyScalar(pole.dot(dir))).normalize();
+  const el=r.sh.clone().addScaledVector(dir,a).addScaledVector(pole,hh);
+  seg(r.u,r.sh,el);seg(r.f,el,w);r.j.position.copy(el);
+}
+const curl=(h,c)=>h.userData.f.forEach(([a,b])=>{a.rotation.x=c*1.1;b.rotation.x=c*1.3});
+function s3build(v){
+  const T=THREE,n=v.p.length;
+  S3.seats.forEach(s=>S3.sc.remove(s.g));S3.seats=[];S3.key=v.me+'|'+n+'|'+JSON.stringify(v.p.map(p=>p.av));
+  v.p.forEach((p,i)=>{
+    const a=2*Math.PI*((i-v.me+n)%n)/n,av=sanAv(p.av),g=new T.Group(),mats=[];
+    g.position.set(Math.sin(a)*3.6,0,Math.cos(a)*3.6);g.rotation.y=a+Math.PI;S3.sc.add(g);
+    let ch=null;if(i!==v.me){ch=mkChar(av,m=>{mats.push(m);return m});g.add(ch.g)}
+    const skin=new T.MeshStandardMaterial({color:0xf2c9a0}),slv=new T.MeshStandardMaterial({color:CLC[av.c]});mats.push(skin,slv);
+    const dice=[-.13,.13].map(x=>{const m=new T.Mesh(new T.BoxGeometry(.2,.2,.2),S3.dm);m.position.set(x,1.15,1.45);g.add(m);m.visible=false;
+      m.quaternion.setFromEuler(new T.Euler(Math.random()*6,Math.random()*6,Math.random()*6));return{m,t0:null}});
+    const rh=mkHand(skin,slv,false),lh=mkHand(skin,slv,true);rh.position.set(.7,1.1,1.0);lh.position.set(-.7,1.1,1.0);g.add(rh);g.add(lh);curl(rh,.25);curl(lh,.25);
+    const arms=[[rh,.42,1],[lh,-.42,-1]].map(([hd,x,side])=>{const u=new T.Mesh(new T.CylinderGeometry(.06,.07,1,10),slv),f=new T.Mesh(new T.CylinderGeometry(.045,.06,1,10),slv),j=new T.Mesh(new T.SphereGeometry(.068,10,8),slv);g.add(u);g.add(f);g.add(j);return{u,f,j,hd,side,sh:new T.Vector3(x,1.42,.25)}});
+    S3.seats.push({i,g,mats,head:ch&&ch.head,body:ch&&ch.body,bot:p.bot,dice,rh,lh,arms,lc:.25,mode:'rest',val:null,lives:null,flash:0,turn:false,th:null,hc:.25});
+  });
+}
+function setDice(s,f,t0){
+  const T=THREE,Y=new T.Vector3(0,1,0);
+  s.dice.forEach((d,j)=>{d.start=new T.Quaternion().setFromEuler(new T.Euler(Math.random()*6,Math.random()*6,Math.random()*6));
+    d.target=new T.Quaternion().setFromAxisAngle(Y,Math.random()*6.28).multiply(new T.Quaternion().setFromEuler(new T.Euler(...FQ[f[j]])));d.t0=t0});
+}
+// rest = mani a riposo, dadi nascosti | hold = dadi protetti da un muro di mani (li vede solo chi li ha tirati) | open = dadi scoperti
+function s3update(v){
+  if(S3.key!==v.me+'|'+v.p.length+'|'+JSON.stringify(v.p.map(p=>p.av)))s3build(v);
+  const rv=v.rev?v.p.findIndex(p=>p.name===v.rev.who):-1,now=performance.now(),r6=()=>1+Math.random()*6|0;
+  v.p.forEach((p,i)=>{
+    const s=S3.seats[i];
+    if(s.lives!=null&&p.lives<s.lives){s.flash=1;if(i===v.me){const h=document.getElementById('hit');h.classList.remove('on');void h.offsetWidth;h.classList.add('on')}}
+    s.lives=p.lives;s.g.visible=p.lives>0||i===v.me;s.turn=i===v.cur&&!v.over;
+    let m='rest';
+    if(!v.over&&((v.phase==='declare'&&v.cur===i)||(v.phase==='face'&&v.by===i)))m='hold';
+    else if(i===rv)m='open';
+    if(m==='hold'&&s.mode!=='hold'){s.th=now;const own=i===v.me&&v.roll!=null;setDice(s,own?[Math.floor(v.roll/10),v.roll%10]:[r6(),r6()],now+800)}
+    else if(m==='open'&&s.mode!=='open'){s.th=null;setDice(s,[Math.floor(v.rev.roll/10),v.rev.roll%10],now)}
+    s.mode=m;s.dice.forEach(d=>{d.m.visible=m!=='rest'});
+  });
+}
+function netLook(){
+  const l=[+S3.look.y.toFixed(2),+S3.look.p.toFixed(2)];
+  if(isHost){LK[0]=l;conns.forEach(c=>{if(c&&c.open)c.send({t:'looks',l:LK})})}
+  else if(conn&&conn.open)conn.send({t:'look',y:l[0],p:l[1]});
+}
+const REST_R=[.7,1.1,1],REST_L=[-.7,1.1,1],WALL_R=[.12,1.28,1.7],WALL_L=[-.12,1.285,1.7],LIFT=[.85,1.25,1.4],LIFTL=[-.85,1.15,1.45];
+function s3loop(now){
+  requestAnimationFrame(s3loop);
+  if(!S3.r||!document.body.classList.contains('ingame'))return;
+  const w=innerWidth,h=innerHeight;
+  if(S3.w!==w||S3.h!==h){S3.r.setSize(w,h,false);S3.cam.aspect=w/h;S3.cam.updateProjectionMatrix();S3.w=w;S3.h=h}
+  S3.cam.rotation.set(S3.look.p,S3.look.y,0,'YXZ');
+  if(Math.abs(S3.cam.fov-S3.fov)>.05){S3.cam.fov+=(S3.fov-S3.cam.fov)*.2;S3.cam.updateProjectionMatrix()}
+  if(now-(S3.nl||0)>120){S3.nl=now;netLook()}
+  S3.seats.forEach(s=>{
+    const rt=s.th!=null?(now-s.th)/1000:9,hp=s.rh.position,lp=s.lh.position,m=s.mode;
+    let tg=REST_R,tl=REST_L,c=.3,lc=.3,k=.12,rx=0,rz=0,lx=0;
+    if(m==='hold'){
+      if(rt<.25){tg=[0,1.5,1.45];c=1;k=.3}
+      else if(rt<.8){tg=[0,1.55+Math.sin(rt*45)*.07,1.45];c=1;k=.5}
+      else if(rt<1.3){tg=LIFT;c=0;rz=.5}
+      else{tg=WALL_R;tl=WALL_L;c=lc=.12;rx=lx=-Math.PI/2}   // muro di mani davanti ai dadi, palmi verso chi gioca
+    }else if(m==='open'){tg=LIFT;tl=LIFTL;c=0;rz=.5}
+    hp.x+=(tg[0]-hp.x)*k;hp.y+=(tg[1]-hp.y)*k;hp.z+=(tg[2]-hp.z)*k;
+    lp.x+=(tl[0]-lp.x)*.12;lp.y+=(tl[1]-lp.y)*.12;lp.z+=(tl[2]-lp.z)*.12;
+    s.hc+=(c-s.hc)*.2;curl(s.rh,s.hc);s.lc+=(lc-s.lc)*.2;curl(s.lh,s.lc);
+    s.rh.rotation.x+=(rx-s.rh.rotation.x)*.15;s.rh.rotation.z+=(rz-s.rh.rotation.z)*.1;s.lh.rotation.x+=(lx-s.lh.rotation.x)*.15;
+    s.arms.forEach(ik);
+    s.dice.forEach((d,j)=>{
+      if(d.t0==null)return;
+      if(now<d.t0){d.m.position.set(hp.x+(j?.07:-.07),hp.y-.12,hp.z);return}
+      const u=Math.min(1,(now-d.t0)/900),e=1-Math.pow(1-u,3);
+      d.m.quaternion.copy(d.start).slerp(d.target,e);d.m.position.set(j?.13:-.13,1.15+(1-u)*.5*Math.abs(Math.sin(u*10)),1.45);if(u>=1)d.t0=null});
+    s.flash=Math.max(0,s.flash-.02);s.mats.forEach(m=>m.emissive.setRGB(s.flash,0,0));
+    if(s.head){
+      let ty=0,tp=-.5;
+      if(s.bot){ty=Math.sin(now/1700+s.i*2)*.5;tp=-.5+Math.sin(now/1300+s.i)*.1}
+      else{const L=isHost?LK[s.i]:(S3.rl&&S3.rl[s.i]);if(L){ty=L[0];tp=L[1]}}
+      s.head.rotation.y+=(Math.max(-1.2,Math.min(1.2,ty))-s.head.rotation.y)*.15;
+      s.head.rotation.x+=(Math.max(-.4,Math.min(.6,-tp*.8-.35))-s.head.rotation.x)*.15;
+      s.head.position.y=1.8+(s.turn?Math.sin(now/180)*.05:0);
+      s.body.scale.y=1+Math.sin(now/600+s.i)*.012;
+    }
+  });
+  S3.r.render(S3.sc,S3.cam);
+}
 function afterLogin(){
   try{const pn=+st().getItem('tokyo-pend-'+cur);
     if(pn&&DELTA[pn]){const d=DELTA[pn][pn-1];setRP(Math.max(0,getRP()+d));notice=t('leftpen')+' ('+d+' RP)'}

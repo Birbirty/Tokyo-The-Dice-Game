@@ -1,4 +1,4 @@
-# Tokyo (Play here: https://birbirty.github.io/Tokyo-The-Dice-Game/)
+# Tokyo
 
 A dice bluffing game for 2–4 players, available in 15 languages. A single file (`index.html`), no server to run.
 
@@ -41,6 +41,23 @@ The first screen offers **Sign in**, **Sign up** and **Play as guest**.
 
 - **Leave game** (during a match) asks for confirmation. In a ranked match the warning also says you will lose rank points.
 - When a match ends you can choose **Back to Home** or **New game**. In vs-bots games it restarts straight away. In rooms created by a player, **everybody** has to press New game before the next match starts (bots count as ready). In random-player matches, New game puts you back in the queue.
+
+## 3D table and characters
+
+Matches are played in first person around a wooden table, with round-headed characters seated at each place.
+
+- **Look around**: on a computer, hold the **right mouse button** and move the mouse (moving it without the button does nothing). On a phone or tablet, **drag** a finger over the 3D view (a simple tap doesn't move it).
+- **Zoom**: mouse wheel on a computer, pinch with two fingers on a phone or tablet.
+- **Dice and hands**: two real dice with pips. Arms have shoulders, elbows and wrists that bend as the hands move. On your roll your hand grabs them, shakes them and throws them on the table, then lifts away so you can see. As soon as dice are thrown, the player shields them with both hands standing up in front of them, so opponents across the table can't see them while the roller still can. The hands come away as soon as the next player decides to believe or call. Dice are shown for real only when someone calls. The declare/believe/call buttons and the timer work as before, in the panel at the bottom.
+- **Living characters**: the others' heads turn with where each player is looking (your head moves with your view), and characters breathe and idle. Bots look around on their own.
+- **Damage**: when you lose a life the screen flashes red, and any character who loses a life flashes red too.
+- **Your character** (Settings → Personalization): pick one **face**, one **hair style**, one **accessory** and one **outfit**, each shown as a small 3D picture. You can wear one of each at the same time, never two of the same kind. A live 3D preview shows how the character will look, and other players see it at the table.
+- **Profile picture** (also in Settings): either **My character** (a portrait of your character, which changes with what you wear) or **Upload an image** from your device, which is cropped to a small square and stored in the browser. It shows next to your name on the home screen and in the player list, and other players see it too.
+- The 3D view uses [three.js](https://threejs.org) loaded from a CDN. If it can't load (for example offline), the game falls back to the plain 2D screens.
+
+## 3D / 2D
+
+The **3D / 2D** switch in the top-left corner changes how a match looks. **3D** is the table described above. **2D** shows the classic flat screen with the player list, number dice and buttons. Everything else (characters, outfits, profile pictures, colors, languages, ranks) works in both modes. The choice is remembered in the browser.
 
 ## Settings
 
