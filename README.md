@@ -1,4 +1,4 @@
-# Tokyo
+# Tokyo (Play here: https://birbirty.github.io/Tokyo-The-Dice-Game/)
 
 A dice bluffing game for 2–4 players, available in 15 languages. A single file (`index.html`), no server to run.
 
