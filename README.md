@@ -1,4 +1,4 @@
-# Tokyo (Play here: https://birbirty.github.io/Tokyo-The-Dice-Game/)
+# Tokyo
 
 A dice bluffing game for 2–4 players, available in 15 languages. A single file (`index.html`), no server to run.
 
@@ -46,7 +46,7 @@ The first screen offers **Sign in**, **Sign up** and **Play as guest**.
 
 The **Settings** button in the top corner opens a panel with two sections:
 
-- **Personalization**: pick the background color, the text color and the button color. Changes apply instantly, are remembered in the browser, and **Reset** brings back the defaults. Pick colors with enough contrast: the game doesn't stop you from choosing text and background that are hard to read.
+- **Personalization**: pick the background color, the color of the boxes (panels, input fields, the settings window), the text color and the button color. Each one is independent. Changes apply instantly, are remembered in the browser, and **Reset** brings back the defaults. Pick colors with enough contrast: the game doesn't stop you from choosing text and background that are hard to read.
 - **Language**: choose one of the 15 languages.
 
 ## Languages
